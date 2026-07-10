@@ -63,7 +63,13 @@ func (m *Manager) RegisterBackend(b Backend) {
 func (m *Manager) Begin() (*Transaction, error) {
 	m.txIndex++
 	id := fmt.Sprintf("tx-%d-%d", time.Now().UnixMilli(), m.txIndex)
+
+	last, _ := m.journal.LastCommitted()
 	current := state.NewSystemState()
+	if last != nil && last.StateAfter != nil {
+		current = last.StateAfter
+	}
+
 	tx := &Transaction{
 		ID:          id,
 		Status:      StatusPending,

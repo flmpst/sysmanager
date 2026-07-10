@@ -1,0 +1,273 @@
+package restore
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+type Snapshot struct {
+	ID          string    `json:"id"`
+	Description string    `json:"description"`
+	Subvol      string    `json:"subvol"`
+	SnapshotDir string    `json:"snapshot_dir"`
+	CreatedAt   time.Time `json:"created_at"`
+	ReadOnly    bool      `json:"read_only"`
+}
+
+type Manager struct {
+	snapshotsDir string
+	simulate     bool
+	mu           sync.Mutex
+	metaPath     string
+}
+
+func NewManager(snapshotsDir string, simulate bool) *Manager {
+	if snapshotsDir == "" {
+		snapshotsDir = "/.snapshots"
+	}
+	return &Manager{
+		snapshotsDir: snapshotsDir,
+		simulate:     simulate,
+		metaPath:     filepath.Join(snapshotsDir, "snapshots.json"),
+	}
+}
+
+func (m *Manager) Create(subvol, description string) (*Snapshot, error) {
+	if subvol == "" {
+		return nil, fmt.Errorf("restore: subvol path is empty")
+	}
+
+	now := time.Now()
+	id := fmt.Sprintf("snap-%d", now.UnixNano())
+
+	snapDir := filepath.Join(m.snapshotsDir, id)
+
+	snap := &Snapshot{
+		ID:          id,
+		Description: description,
+		Subvol:      subvol,
+		SnapshotDir: snapDir,
+		CreatedAt:   now,
+		ReadOnly:    true,
+	}
+
+	if m.simulate || runtime.GOOS != "linux" {
+		fmt.Printf("[restore backend] simulation: btrfs subvolume snapshot -r %s %s\n", subvol, snapDir)
+	} else {
+		if err := os.MkdirAll(m.snapshotsDir, 0750); err != nil {
+			return nil, fmt.Errorf("restore: create snapshots dir: %w", err)
+		}
+
+		cmd := exec.Command("btrfs", "subvolume", "snapshot", "-r", subvol, snapDir)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return nil, fmt.Errorf("restore: btrfs snapshot: %s: %w", strings.TrimSpace(string(out)), err)
+		}
+	}
+
+	if err := m.saveMeta(snap); err != nil {
+		return nil, fmt.Errorf("restore: save metadata: %w", err)
+	}
+
+	return snap, nil
+}
+
+func (m *Manager) List() ([]Snapshot, error) {
+	metas, err := m.loadMetas()
+	if err != nil {
+		return nil, err
+	}
+
+	if !m.simulate && runtime.GOOS == "linux" {
+		existing := make(map[string]bool)
+		entries, err := os.ReadDir(m.snapshotsDir)
+		if err == nil {
+			for _, e := range entries {
+				if e.IsDir() {
+					existing[e.Name()] = true
+				}
+			}
+		}
+
+		var valid []Snapshot
+		for _, s := range metas {
+			dirName := filepath.Base(s.SnapshotDir)
+			if existing[dirName] {
+				valid = append(valid, s)
+			}
+		}
+		metas = valid
+	}
+
+	sort.Slice(metas, func(i, j int) bool {
+		return metas[i].CreatedAt.After(metas[j].CreatedAt)
+	})
+	return metas, nil
+}
+
+func (m *Manager) Rollback(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	snap, err := m.findSnapshotLocked(id)
+	if err != nil {
+		return err
+	}
+
+	if m.simulate || runtime.GOOS != "linux" {
+		fmt.Printf("[restore backend] simulation: rollback %s -> %s\n", snap.SnapshotDir, snap.Subvol)
+		return nil
+	}
+
+	tmpDir := snap.Subvol + ".restore-tmp"
+
+	cmd := exec.Command("btrfs", "subvolume", "snapshot", snap.SnapshotDir, tmpDir)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("restore: create writable snapshot: %s: %w", strings.TrimSpace(string(out)), err)
+	}
+
+	if err := os.Rename(snap.Subvol, snap.Subvol+".old"); err != nil {
+		exec.Command("btrfs", "subvolume", "delete", tmpDir).Run()
+		return fmt.Errorf("restore: rename original: %w", err)
+	}
+
+	if err := os.Rename(tmpDir, snap.Subvol); err != nil {
+		os.Rename(snap.Subvol+".old", snap.Subvol)
+		exec.Command("btrfs", "subvolume", "delete", tmpDir).Run()
+		return fmt.Errorf("restore: rename snapshot: %w", err)
+	}
+
+	exec.Command("btrfs", "subvolume", "delete", snap.Subvol+".old").Run()
+
+	return nil
+}
+
+func (m *Manager) Delete(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	snap, err := m.findSnapshotLocked(id)
+	if err != nil {
+		return err
+	}
+
+	if m.simulate || runtime.GOOS != "linux" {
+		fmt.Printf("[restore backend] simulation: btrfs subvolume delete %s\n", snap.SnapshotDir)
+	} else {
+		cmd := exec.Command("btrfs", "subvolume", "delete", snap.SnapshotDir)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("restore: delete snapshot: %s: %w", strings.TrimSpace(string(out)), err)
+		}
+	}
+
+	if err := m.removeMeta(id); err != nil {
+		return fmt.Errorf("restore: remove metadata: %w", err)
+	}
+
+	return nil
+}
+
+func (m *Manager) saveMeta(snap *Snapshot) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	metas, err := m.loadMetasLocked()
+	if err != nil {
+		metas = nil
+	}
+
+	metas = append(metas, *snap)
+	return m.writeMetas(metas)
+}
+
+func (m *Manager) removeMeta(id string) error {
+	metas, err := m.loadMetasLocked()
+	if err != nil {
+		return nil
+	}
+
+	var updated []Snapshot
+	for _, s := range metas {
+		if s.ID != id {
+			updated = append(updated, s)
+		}
+	}
+	return m.writeMetas(updated)
+}
+
+func (m *Manager) findSnapshot(id string) (*Snapshot, error) {
+	metas, err := m.loadMetas()
+	if err != nil {
+		return nil, err
+	}
+	return findInMetas(metas, id)
+}
+
+func (m *Manager) findSnapshotLocked(id string) (*Snapshot, error) {
+	metas, err := m.loadMetasLocked()
+	if err != nil {
+		return nil, err
+	}
+	return findInMetas(metas, id)
+}
+
+func findInMetas(metas []Snapshot, id string) (*Snapshot, error) {
+	for _, s := range metas {
+		if s.ID == id {
+			return &s, nil
+		}
+	}
+	return nil, fmt.Errorf("restore: snapshot %s not found", id)
+}
+
+func (m *Manager) loadMetas() ([]Snapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loadMetasLocked()
+}
+
+func (m *Manager) loadMetasLocked() ([]Snapshot, error) {
+	data, err := os.ReadFile(m.metaPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("restore: read metadata: %w", err)
+	}
+
+	var snaps []Snapshot
+	if err := json.Unmarshal(data, &snaps); err != nil {
+		return nil, fmt.Errorf("restore: parse metadata: %w", err)
+	}
+	return snaps, nil
+}
+
+func (m *Manager) writeMetas(snaps []Snapshot) error {
+	if snaps == nil {
+		snaps = []Snapshot{}
+	}
+
+	if err := os.MkdirAll(filepath.Dir(m.metaPath), 0750); err != nil {
+		return fmt.Errorf("restore: create metadata dir: %w", err)
+	}
+
+	data, err := json.MarshalIndent(snaps, "", "  ")
+	if err != nil {
+		return fmt.Errorf("restore: marshal metadata: %w", err)
+	}
+
+	if err := os.WriteFile(m.metaPath, data, 0640); err != nil {
+		return fmt.Errorf("restore: write metadata: %w", err)
+	}
+	return nil
+}

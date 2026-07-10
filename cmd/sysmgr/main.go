@@ -12,6 +12,7 @@ import (
 
 func main() {
 	systemBus := flag.Bool("system-bus", false, "Connect to system bus instead of session bus")
+	simulate := flag.Bool("simulate", false, "Enable simulation mode for all backends (for testing)")
 	flag.Parse()
 
 	mode := daemon.BusModeSession
@@ -19,7 +20,7 @@ func main() {
 		mode = daemon.BusModeSystem
 	}
 
-	d, err := daemon.New(mode)
+	d, err := daemon.NewWithOptions(mode, *simulate)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "sysmgr: %v\n", err)
 		os.Exit(1)

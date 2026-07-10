@@ -1,25 +1,15 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/godbus/dbus/v5"
-)
-
-const (
-	busName    = "org.flmp.SysManager"
-	objectPath = "/org/flmp/SysManager"
-	iface      = "org.flmp.SysManager"
+	"github.com/twlfo/sysmanager/cmd/sysman/commands"
 )
 
 func main() {
-	if len(os.Args) < 2 {
-		usage()
-		os.Exit(1)
-	}
-
 	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "dbus: %v\n", err)
@@ -27,123 +17,102 @@ func main() {
 	}
 	defer conn.Close()
 
-	obj := conn.Object(busName, objectPath)
+	obj := conn.Object(commands.BusName, commands.ObjectPath)
 
-	switch os.Args[1] {
-	case "begin":
-		callBegin(obj)
-	case "add":
-		callAdd(obj, os.Args[2:])
-	case "preview":
-		callPreview(obj, os.Args[2:])
-	case "commit":
-		callCommit(obj, os.Args[2:])
-	case "rollback":
-		callRollback(obj, os.Args[2:])
-	case "history":
-		callHistory(obj)
-	default:
-		usage()
-		os.Exit(1)
+	args := os.Args[1:]
+	if len(args) < 1 || args[0] == "--help" || args[0] == "-h" {
+		commands.HelpHandler(conn, obj, nil)
+		return
 	}
-}
 
-func usage() {
-	fmt.Fprintf(os.Stderr, `Usage: sysman <command> [args]
+	if args[0] == "help" {
+		commands.HelpHandler(conn, obj, args[1:])
+		return
+	}
 
-Commands:
-  begin                            Start a new transaction
-  add <tx_id> <type> <target> [params]  Add action to a transaction
-  preview <tx_id>                  Preview transaction changes
-  commit <tx_id>                   Commit transaction
-  rollback <tx_id>                 Rollback transaction
-  history                          Show transaction history
-`)
-}
-
-func callBegin(obj dbus.BusObject) {
-	var txID string
-	err := obj.Call(iface+".BeginTransaction", 0).Store(&txID)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
-	}
-	fmt.Println(txID)
-}
-
-func callAdd(obj dbus.BusObject, args []string) {
-	if len(args) < 3 {
-		fmt.Fprintln(os.Stderr, "usage: sysman add <tx_id> <type> <target> [params_json]")
-		os.Exit(1)
-	}
-	paramsJSON := "{}"
-	if len(args) >= 4 {
-		paramsJSON = args[3]
-	}
-	err := obj.Call(iface+".AddActionWithParams", 0, args[0], args[1], args[2], paramsJSON).Store()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
-	}
-	fmt.Println("ok")
-}
-
-func callPreview(obj dbus.BusObject, args []string) {
-	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: sysman preview <tx_id>")
-		os.Exit(1)
-	}
-	var result string
-	err := obj.Call(iface+".Preview", 0, args[0]).Store(&result)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
-	}
-	fmt.Println(prettyJSON(result))
-}
-
-func callCommit(obj dbus.BusObject, args []string) {
-	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: sysman commit <tx_id>")
-		os.Exit(1)
-	}
-	err := obj.Call(iface+".Commit", 0, args[0]).Store()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
-	}
-	fmt.Println("ok")
-}
-
-func callRollback(obj dbus.BusObject, args []string) {
-	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: sysman rollback <tx_id>")
-		os.Exit(1)
-	}
-	err := obj.Call(iface+".Rollback", 0, args[0]).Store()
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
-	}
-	fmt.Println("ok")
-}
-
-func callHistory(obj dbus.BusObject) {
-	var result string
-	err := obj.Call(iface+".History", 0).Store(&result)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "error: %v\n", err)
-		os.Exit(1)
-	}
-	fmt.Println(prettyJSON(result))
-}
-
-func prettyJSON(raw string) string {
-	var v any
-	if json.Unmarshal([]byte(raw), &v) == nil {
-		if b, err := json.MarshalIndent(v, "", "  "); err == nil {
-			return string(b)
+	for _, c := range commands.All() {
+		if c.Name == args[0] {
+			dispatchCommand(c, conn, obj, args[1:], nil)
+			return
 		}
 	}
-	return raw
+
+	fmt.Fprintf(os.Stderr, "unknown command: %s\n", args[0])
+	printHints(args[0])
+	fmt.Fprintln(os.Stderr)
+	commands.HelpHandler(conn, obj, nil)
+}
+
+func dispatchCommand(cmd commands.Command, conn *dbus.Conn, obj dbus.BusObject, args []string, parentPath []string) {
+	if len(args) > 0 && (args[0] == "--help" || args[0] == "-h") {
+		commands.PrintCmdHelp(cmd, append(parentPath, cmd.Name))
+		return
+	}
+
+	if len(cmd.Subcommands) > 0 {
+		if len(args) < 1 {
+			commands.PrintCmdHelp(cmd, append(parentPath, cmd.Name))
+			return
+		}
+		sub := args[0]
+		for _, s := range cmd.Subcommands {
+			if s.Name == sub {
+				if s.Handler != nil {
+					s.Handler(conn, obj, args[1:])
+				} else {
+					dispatchCommand(s, conn, obj, args[1:], append(parentPath, cmd.Name))
+				}
+				return
+			}
+		}
+		fmt.Fprintf(os.Stderr, "unknown %s command: %s\n\n", cmd.Name, sub)
+		commands.PrintCmdHelp(cmd, append(parentPath, cmd.Name))
+		return
+	}
+
+	if cmd.Handler != nil {
+		cmd.Handler(conn, obj, args)
+	}
+}
+
+func printHints(bad string) {
+	best := ""
+	for _, c := range commands.All() {
+		if c.Hidden {
+			continue
+		}
+		if strings.HasPrefix(c.Name, bad) {
+			best = c.Name
+			break
+		}
+		lev := levenshtein(bad, c.Name)
+		if lev < 3 {
+			best = c.Name
+		}
+	}
+	if best != "" {
+		fmt.Fprintf(os.Stderr, "\ndid you mean '%s'?\n", best)
+	}
+}
+
+func levenshtein(a, b string) int {
+	la, lb := len(a), len(b)
+	d := make([][]int, la+1)
+	for i := range d {
+		d[i] = make([]int, lb+1)
+		d[i][0] = i
+	}
+	for j := range d[0] {
+		d[0][j] = j
+	}
+	for j := 1; j <= lb; j++ {
+		for i := 1; i <= la; i++ {
+			cost := 1
+			if a[i-1] == b[j-1] {
+				cost = 0
+			}
+			d[i][j] = min(d[i-1][j]+1, min(d[i][j-1]+1, d[i-1][j-1]+cost))
+		}
+	}
+	return d[la][lb]
 }

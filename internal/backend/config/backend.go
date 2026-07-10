@@ -1,11 +1,13 @@
 package config
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -65,20 +67,40 @@ func (b *Backend) Apply(current *state.SystemState, act transaction.Action) (*st
 	}
 
 	path := act.Target
-	newContent := []byte(act.Params["content"])
+	paramContent := act.Params["content"]
 	mode := parseMode(act.Params["mode"])
+	operation := act.Params["operation"]
+	if operation == "" {
+		operation = "replace"
+	}
 	expectedChecksum := act.Params["expected_checksum"]
 
+	var currentContent []byte
+	currentExists := false
+
 	if !b.simulate && runtime.GOOS == "linux" {
-		currentContent, err := os.ReadFile(path)
-		currentExists := err == nil
-
-		if expectedChecksum != "" && currentExists {
-			if err := b.checkConflict(path, currentContent, expectedChecksum); err != nil {
-				return nil, fmt.Errorf("config: %w", err)
-			}
+		var err error
+		currentContent, err = os.ReadFile(path)
+		currentExists = err == nil
+	} else {
+		if existing, ok := current.Configs[path]; ok {
+			currentContent = existing.Content
+			currentExists = true
 		}
+	}
 
+	if expectedChecksum != "" && currentExists {
+		if err := b.checkConflict(path, currentContent, expectedChecksum); err != nil {
+			return nil, fmt.Errorf("config: %w", err)
+		}
+	}
+
+	finalContent, err := computeContent(currentContent, []byte(paramContent), operation)
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+
+	if !b.simulate && runtime.GOOS == "linux" {
 		var backupContent []byte
 		if currentExists {
 			backupContent = currentContent
@@ -90,30 +112,60 @@ func (b *Backend) Apply(current *state.SystemState, act transaction.Action) (*st
 			}
 		}
 
-		if err := os.WriteFile(path, newContent, mode); err != nil {
+		if err := atomicWriteFile(path, finalContent, mode); err != nil {
 			return nil, fmt.Errorf("config: write %s: %w", path, err)
 		}
 	} else {
 		var backupContent []byte
-		if existing, ok := current.Configs[path]; ok {
-			backupContent = existing.Content
+		if currentExists {
+			backupContent = currentContent
 		}
 		b.storeBackup(path, backupContent)
-		b.simulateApply(path, string(newContent))
+		b.simulateApply(path, string(finalContent))
 	}
 
-	hash := sha256.Sum256(newContent)
+	hash := sha256.Sum256(finalContent)
 	next := copyState(current)
 	if next.Configs == nil {
 		next.Configs = make(map[string]state.ConfigFileState)
 	}
 	next.Configs[path] = state.ConfigFileState{
 		Path:     path,
-		Content:  newContent,
+		Content:  finalContent,
 		Checksum: fmt.Sprintf("%x", hash),
 		Mode:     mode,
 	}
 	return next, nil
+}
+
+func computeContent(current, param []byte, operation string) ([]byte, error) {
+	switch operation {
+	case "replace":
+		return param, nil
+	case "append":
+		if len(current) == 0 {
+			return param, nil
+		}
+		result := make([]byte, 0, len(current)+1+len(param))
+		result = append(result, current...)
+		result = append(result, '\n')
+		result = append(result, param...)
+		return result, nil
+	case "remove":
+		if len(current) == 0 {
+			return current, nil
+		}
+		lines := strings.Split(string(current), "\n")
+		var kept []string
+		for _, line := range lines {
+			if !strings.Contains(line, string(param)) {
+				kept = append(kept, line)
+			}
+		}
+		return []byte(strings.Join(kept, "\n")), nil
+	default:
+		return nil, fmt.Errorf("unsupported operation %q", operation)
+	}
 }
 
 func (b *Backend) Revert(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
@@ -197,7 +249,7 @@ func (b *Backend) restoreFile(path string) error {
 		return fmt.Errorf("read backup %s: %w", latest, err)
 	}
 
-	return os.WriteFile(path, backupContent, 0644)
+	return atomicWriteFile(path, backupContent, 0644)
 }
 
 func (b *Backend) checkConflict(path string, currentContent []byte, expectedChecksum string) error {
@@ -226,6 +278,45 @@ func parseMode(modeStr string) os.FileMode {
 		return mode
 	}
 	return 0644
+}
+
+func atomicWriteFile(path string, data []byte, mode os.FileMode) error {
+	dir := filepath.Dir(path)
+
+	var suffix [16]byte
+	if _, err := rand.Read(suffix[:]); err != nil {
+		return err
+	}
+	tmp := filepath.Join(dir, fmt.Sprintf(".%s.%x.tmp", filepath.Base(path), suffix))
+
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, mode)
+	if err != nil {
+		return err
+	}
+
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
+
+	if err := f.Sync(); err != nil {
+		f.Close()
+		os.Remove(tmp)
+		return err
+	}
+
+	if err := f.Close(); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+
+	return nil
 }
 
 func copyState(s *state.SystemState) *state.SystemState {

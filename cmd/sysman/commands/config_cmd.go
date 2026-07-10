@@ -1,0 +1,40 @@
+package commands
+
+import (
+	"fmt"
+
+	"github.com/godbus/dbus/v5"
+)
+
+func handleFileReplace(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	if len(args) < 2 {
+		Fatal("usage: sysman config file replace <path> <content>")
+	}
+	path := args[0]
+	content := args[1]
+	params := fmt.Sprintf(`{"content":"%s","operation":"replace"}`, EscapeJSON(content))
+	RunTx(obj, "modify_config", path, params,
+		fmt.Sprintf("Will replace: %s (%d bytes)", path, len(content)))
+}
+
+func handleFileAppend(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	if len(args) < 2 {
+		Fatal("usage: sysman config file append <path> <content>")
+	}
+	path := args[0]
+	content := args[1]
+	params := fmt.Sprintf(`{"content":"%s","operation":"append"}`, EscapeJSON(content))
+	RunTx(obj, "modify_config", path, params,
+		fmt.Sprintf("Will append to: %s (%d bytes)", path, len(content)))
+}
+
+func handleFileRemoveLine(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	if len(args) < 2 {
+		Fatal("usage: sysman config file remove-line <path> <content>")
+	}
+	path := args[0]
+	content := args[1]
+	params := fmt.Sprintf(`{"content":"%s","operation":"remove"}`, EscapeJSON(content))
+	RunTx(obj, "modify_config", path, params,
+		fmt.Sprintf("Will remove lines matching %q from: %s", content, path))
+}

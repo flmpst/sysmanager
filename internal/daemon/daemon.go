@@ -7,6 +7,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	cfgbackend "github.com/twlfo/sysmanager/internal/backend/config"
+	fmpmbackend "github.com/twlfo/sysmanager/internal/backend/fmpm"
 	svcbackend "github.com/twlfo/sysmanager/internal/backend/service"
 	"github.com/twlfo/sysmanager/libsyscore/auth"
 	"github.com/twlfo/sysmanager/libsyscore/transaction"
@@ -31,11 +32,22 @@ type Daemon struct {
 	manager    *transaction.Manager
 	journal    *transaction.Journal
 	authorizer auth.Authorizer
+	simulate   bool
 }
 
 func New(mode BusMode) (*Daemon, error) {
+	return NewWithOptions(mode, false)
+}
+
+func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 	var conn *dbus.Conn
 	var err error
+
+	if simulate {
+		os.Setenv("SYSMGR_SIMULATE_SERVICE", "1")
+		os.Setenv("SYSMGR_SIMULATE_CONFIG", "1")
+		os.Setenv("SYSMGR_SIMULATE_FMPM", "1")
+	}
 
 	switch mode {
 	case BusModeSystem:
@@ -58,6 +70,7 @@ func New(mode BusMode) (*Daemon, error) {
 	mgr := transaction.NewManager(j)
 	mgr.RegisterBackend(cfgbackend.New())
 	mgr.RegisterBackend(svcbackend.New())
+	mgr.RegisterBackend(fmpmbackend.New())
 
 	authorizer := &auth.AllowAll{}
 
@@ -67,6 +80,7 @@ func New(mode BusMode) (*Daemon, error) {
 		manager:    mgr,
 		journal:    j,
 		authorizer: authorizer,
+		simulate:   simulate,
 	}, nil
 }
 
@@ -106,11 +120,15 @@ func (d *Daemon) Start() error {
 
 	d.conn.Export(d, ObjectPath, Interface)
 
-	mode := "session"
+	busMode := "session"
 	if d.busMode == BusModeSystem {
-		mode = "system"
+		busMode = "system"
 	}
-	fmt.Printf("sysmanagerd: %s bus %s, path %s\n", mode, BusName, ObjectPath)
+	sim := ""
+	if d.simulate {
+		sim = " [simulation mode]"
+	}
+	fmt.Printf("sysmanagerd: %s bus %s, path %s%s\n", busMode, BusName, ObjectPath, sim)
 	return nil
 }
 

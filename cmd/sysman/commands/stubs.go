@@ -1,0 +1,34 @@
+package commands
+
+func init() {
+	tree = append(tree,
+		Command{
+			Name:        "repo",
+			Description: "Repository management (coming soon)",
+			Subcommands: []Command{
+				{Name: "list", Description: "List repositories", Handler: stubHandler("repo list")},
+				{Name: "add", Description: "Add a repository", Handler: stubHandler("repo add")},
+				{Name: "remove", Description: "Remove a repository", Handler: stubHandler("repo remove")},
+				{Name: "refresh", Description: "Refresh all repositories", Handler: stubHandler("repo refresh")},
+			},
+		},
+		Command{
+			Name:        "system",
+			Description: "System diagnostics (coming soon)",
+			Subcommands: []Command{
+				{Name: "status", Description: "System health overview", Handler: stubHandler("system status")},
+				{Name: "doctor", Description: "Run system diagnostics", Handler: stubHandler("system doctor")},
+				{Name: "repair", Description: "Attempt system repair", Handler: stubHandler("system repair")},
+			},
+		},
+		Command{
+			Name:        "service",
+			Description: "Service management",
+			Subcommands: []Command{
+				{Name: "enable", Description: "Enable a service", Handler: runSimple("enable")},
+				{Name: "disable", Description: "Disable a service", Handler: runSimple("disable")},
+				{Name: "list", Description: "List services (coming soon)", Handler: stubHandler("service list")},
+			},
+		},
+	)
+}

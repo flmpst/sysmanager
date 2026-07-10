@@ -82,6 +82,25 @@ func (j *Journal) Get(id string) (*Transaction, error) {
 	return j.scanTx(row)
 }
 
+func (j *Journal) LastCommitted() (*Transaction, error) {
+	row := j.db.QueryRow(`SELECT id, status, actions, state_before, state_after, created_at, committed_at
+		FROM transactions WHERE status = 'committed' ORDER BY created_at DESC LIMIT 1`)
+	var id, status, actionsStr string
+	var beforeStr, afterStr, createdStr, committedStr *string
+	if err := row.Scan(&id, &status, &actionsStr, &beforeStr, &afterStr, &createdStr, &committedStr); err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+	tx := &Transaction{ID: id, Status: TxStatus(status)}
+	json.Unmarshal([]byte(actionsStr), &tx.Actions)
+	if afterStr != nil {
+		json.Unmarshal([]byte(*afterStr), &tx.StateAfter)
+	}
+	return tx, nil
+}
+
 func (j *Journal) List() ([]*Transaction, error) {
 	rows, err := j.db.Query(`SELECT id, status, actions, state_before, state_after, created_at, committed_at
 		FROM transactions ORDER BY created_at DESC`)
