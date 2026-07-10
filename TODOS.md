@@ -1,0 +1,219 @@
+# System Platform Layer - TODO List
+
+## System Configuration Center (similar to YaST)
+
+- [x] Design unified DBus API/session for system configuration without direct /etc edits (org.flmp.SysManager)
+- [ ] Implement config daemon (myconfigd) with transaction support
+
+## Transaction System
+
+- [x] Implement transaction manager (libtransaction) for config/package/service changes with rollback
+
+## Service Management Layer
+
+- [ ] Develop service management framework (libservice) with ServiceList/Enable/Disable API
+
+## Hardware Detection Layer
+
+- [ ] Build hardware detection module (libhardware) for GPU/CPU/WiFi/camera/audio detection
+
+## Update System
+
+- [ ] Create Update Manager with security/normal/kernel update categorization and snapshot support
+
+## Snapshot/Restore
+
+- [ ] Implement snapshot/restore system using Btrfs/LVM/Timeshift with Rollback API
+
+## Container Integration
+
+- [ ] Develop container platform (libcontainer) for distrobox/Podman/Docker integration
+
+## Developer Environment Management
+
+- [ ] Create Developer Center with GCC/Clang/Rust/Java/Python/Qt/Android SDK setup
+
+## Log Diagnostics
+
+- [ ] Develop system diagnostics tool (libdiagnose) with journal/dmesg/systemd/GPU/network aggregation
+
+## Software Center
+
+- [ ] Redesign Software Center with source verification, permissions, dependencies, rollback support
+
+## Unified Integration
+
+- [ ] Implement unified GUI/backend integration for all system operations (configs, services, updates)
+
+## Package & App Distribution Strategy
+
+- [ ] Define distribution philosophy: native packages as PRIMARY (system, dev tools, desktop apps); Flatpak only as fallback when repo lacks app or version too old (NOT Flatpak-by-default)
+- [ ] Keep CLI/dev tools (git, gcc, python, ffmpeg, cmake, qt, rust, go) as native packages
+- [ ] Keep system components (kernel, systemd, NetworkManager, PipeWire, Mesa, glibc) native only
+- [ ] Keep integration-heavy apps (IDE, Docker Desktop, Wireshark, VirtualBox) native, avoid Flatpak friction
+- [ ] Treat containers (Distrobox/Podman/Docker) as optional advanced compatibility layer, not promoted by default
+- [ ] Distinguish Flatpak (app sandbox) from containers (full distro); do NOT ship Distrobox by default
+
+## Software Center UX
+
+- [ ] Prefer native repo for desktop apps; offer Flatpak only when not in repo or needs newer version
+- [ ] Source picker: ● 官方仓库（推荐） / ○ Flatpak / ○ AppImage, shown only to advanced users
+- [ ] Show app metadata: source, permissions, dependencies, size, rollback support
+
+## Software Collections / Profiles
+
+- [ ] Implement "profile"/software-collection concept (e.g., Developer Mode bundles gcc/clang/cmake/qt/python) — enable profile instead of installing many packages
+- [ ] Allow optional components within profiles (e.g., docker optional)
+
+## Multi-version Coexistence (no containers)
+
+- [ ] Support multi-version/slot installs without containers (gcc-13/14, python@3.12/3.13 under /opt/toolchains)
+- [ ] Package manager understands version-qualified names (python@3.12); model after Gentoo slot / Nix
+
+## Solver Policy Layer (libfmpm)
+
+- [ ] Add fmpm_solver_set_policy(): prefer stable, forbid removing essential, prefer official repo, allow downgrade, auto-select arch
+- [ ] Hide low-level complexity (libssl.so.3, glibc version, libicu) from users; complex decisions live in policy layer
+
+## Path Transparency / Sandbox Experience
+
+- [ ] Solve "where did my file go?" problem: never expose ~/.var/app paths to users; show Photos/Downloads/Documents
+- [ ] App page: "App data: open / clean / export", "Save location: Pictures/Downloads/Documents" with one-click open real directory
+- [ ] Advanced: collapsible "show real path" revealing actual ~/.var/app path
+- [ ] Philosophy: minimize terminal & Linux-internal exposure; system manages complexity for the user
+
+## SysManager Core Architecture & Security Pitfalls
+
+- [x] GUI must NOT run as root: GUI → DBus → sysmanagerd (root) which checks permissions itself (org.flmp.SysManager: InstallPackage/SetHostname/EnableService/CreateUser) — daemon skeleton built
+- [x] Define a "system state model" FIRST — everything else (KCM/CLI/installer) follows from it (libsyscore/state)
+- [x] All operations are transactions: group related changes + Preview + Commit (libsyscore/transaction)
+- [ ] Guarantee idempotency: APIs use enable()/set(), never append_config(); repeated clicks are no-ops
+- [ ] Handle config conflicts: detect external edits (vim), diff/merge/backup, prompt overwrite/merge/cancel
+- [ ] Build a plugin system: loadable modules (package.so/network.so or module.yaml: name/icon/backend/qml); do NOT hardcode pages
+- [x] Logging & audit: every transaction records id/time/operation/result/reason + viewable log (SQLite journal in libsyscore/transaction)
+- [ ] Define rollback boundaries: distinguish System Snapshot vs Configuration Transaction; know what's hard to roll back (user files, db, firmware, external devices)
+- [x] Keep core (daemon + API) independent of KDE: KCM → API → daemon; allow GTK/GNOME frontends later
+- [ ] Provide Rescue Mode boot entry: Restore last transaction / Disable 3rd-party drivers / Reset desktop config / Open shell
+- [ ] Scope control: manage only things affecting system state (packages, services, users, network, drivers, updates, recovery); NOT wallpaper/Dolphin/Kate/browser settings (leave to KDE)
+
+## SysManager Three Core Principles
+
+- [ ] Principle 1 — Any modification has a record
+- [ ] Principle 2 — Any dangerous modification is previewable
+- [ ] Principle 3 — Any failed modification has a recovery path
+
+## System Recovery Environment (SRE)
+
+- [ ] Build an independent SRE as sysmanager's safety net (not a full PE): needed when update breaks desktop, GPU driver blackscreens, or bad config prevents boot
+- [ ] boot entry: systemd-boot → Normal Linux / Recovery Environment
+- [ ] Keep SRE minimal: initramfs + busybox/toybox + fmpm + sysmanager-cli (+ optional Qt Quick minimal UI); no full desktop
+- [ ] SRE reuses the same core components: shared transaction DB, package manager, snapshot, logs
+- [ ] Pair with Btrfs: auto snapshot before update (e.g., @ #100 → #101); failed transaction offers rollback to previous snapshot (openSUSE Snapper style)
+- [ ] Fix scope creep: SRE only does fixed capabilities — (1) rollback transaction, (2) repair packages (reinstall/verify integrity, rpm -Va-like), (3) repair boot (regen initramfs, reinstall bootloader), (4) view logs (journalctl -b -1), (5) terminal
+- [ ] Same UI language as normal System Manager ("system maintenance mode", not scary black rescue shell) so users aren't confused
+- [ ] Priority order: (1) fmpm transaction model → (2) snapshot/rollback → (3) sysmanager daemon → (4) normal GUI → (5) SRE; SRE is a natural product of the transaction model, not an add-on
+
+## System State Framework & Productization
+
+- [x] Define "System State" model FIRST: Packages / Configuration(/etc) / Services / Boot(kernel,initramfs) / Hardware(driver). State A → Transaction → State B gives unified rollback concept (libsyscore/state)
+- [x] Build System State Framework as the foundation everything (rollback, YaST modules, Recovery, GUI, CLI, auto-repair) sits on — don't let each feature implement its own transaction (libsyscore/transaction)
+- [ ] Permission model via polkit + DBus actions (org.flmp.package.install / network.modify / user.manage); capability-based, not just root/non-root; install=allowed, firewall=auth, remove system component=denied
+- [ ] Network: build an abstraction layer over NetworkManager (WiFi/VPN/VLAN/enterprise/mobile); do NOT reinvent NM
+- [ ] Driver management: detect & auto-configure GPU (Intel/AMD/NVIDIA), WiFi (Broadcom/Realtek), printers (CUPS); aim for plug-and-play
+- [ ] User data migration: Migration Assistant for major upgrades (keep desktop settings, software list, SSH keys, browser config)
+- [ ] Crash feedback: opt-in report (version/hardware/log/stack) with privacy safeguards
+- [ ] Doc integration: show "why?" explanations in UI (source/license/permissions/size context)
+- [ ] App lifecycle: uninstall distinguishes keep config / delete config / full clean
+- [ ] Backup: separate System Restore (rollback) from User Backup (Home, browser, game saves)
+- [ ] Software trust chain: display signature verified + build date in UI; never expose raw GPG keys to users
+- [ ] Developer Mode toggle: enables compilers/debuggers/containers/kernel headers/perf/strace
+- [ ] System self-check: System Health dashboard (disk/SMART/memory/pkgdb/boot/recent errors)
+- [ ] Test channels via fbpc: stable/testing/nightly; channel switch is itself a transaction; prevent free mixing
+- [ ] Define sane defaults up front: filesystem, browser, repo, firewall, update policy, auto-snapshot — they drive 80% of UX
+
+## AI Explanation Layer (not decision layer)
+
+- [ ] AI is explanation only: never do dependency solving, permission judgment, install decisions, or system modifications — those stay in deterministic code
+- [ ] AI use case 1 — Error explanation: explain failures (e.g., NVIDIA driver vs kernel mismatch) and suggest fixes; suggestions come from rule system, AI only translates
+- [ ] AI use case 2 — Transaction interpreter: turn Transaction struct (install/remove/change) into plain-language summaries for newbies
+- [ ] AI use case 3 — Diagnostic assistant: consume collected state (PipeWire/ALSA/journal/modules) and explain; "Fix" button triggers a system transaction, NOT AI shell
+- [ ] AI use case 4 — Tutorial mode: contextual explanations (e.g., what a firewall does) like smarter Windows help
+- [ ] Architecture: UI → sysmanagerd → Deterministic Core (fmpm/config/service/snapshot) + separate AI Explanation Service
+- [ ] AI has read-only access: Transaction / Logs / Hardware info / Config diff; NEVER write /etc, install packages, or run commands
+- [ ] Optional AI toggle: None / Local (llama.cpp/OpenVINO/Intel NPU on Meteor Lake) / Cloud (opt-in, upload log summary + hardware only, never full logs by default)
+- [ ] "Explain this change" feature (Windows "why restart?" style): show reason/impact/rollbackable for transactions
+- [ ] Never make AI the sole docs source: official explanation + AI supplement, because models hallucinate / go stale
+
+## Documentation System
+
+- [ ] Layer user docs: 入门 / 日常使用 / 系统管理 / 高级; each aimed at a clear audience, separate explanation from procedure
+- [ ] Feed AI from official docs (not from its own invention): pass transaction + relevant doc references for higher-quality answers
+- [ ] Double layer: official explanation (concise) + AI explanation (contextual detail)
+- [ ] Respect ArchWiki license: CC BY-SA — reference/link/rewrite, do not copy verbatim
+- [ ] Ship docs as package companions (e.g., firefox-doc); System Center shows per-app docs (setup/permissions/troubleshooting)
+- [ ] Packages carry explanation metadata (yaml: short description, user_visible, common_problems) so sysmanager knows why a component exists
+- [ ] Start docs coverage with the high-frequency cases: install, software install, update failure, network, GPU, audio, rollback/recovery; fill advanced (kernel/SELinux/toolchain) later
+- [ ] Write "why the system works this way + how to operate it" (distro docs), not a second generic Wiki
+
+## Mandatory Access Control (MAC)
+
+- [ ] Do NOT default to distro-wide SELinux enforcing (too complex for desktop/newbie goal); revisit only if enterprise targeting
+- [ ] Build an Application Permission Layer over a Security Backend (AppArmor / Landlock / seccomp / Flatpak portal) — user sees only file/network/camera/mic
+- [ ] Prefer AppArmor + your permission abstraction + optional Flatpak for the desktop; keep backend swappable
+- [ ] Do NOT sandbox the entire desktop; default-protect network services, system services, third-party apps — not GCC/Steam/KDE internals
+- [ ] Use package source trust (official=trusted, community=semi, user-downloaded=untrusted) to auto-assign permissions, Android-style
+- [ ] Distro maintains security policy, not the user; replace raw "denied" with Android-like prompt: "Firefox tried SSH key — allow once / permanent / deny"
+- [ ] Keep permission UI consistent across Flatpak and native apps (ties back to Unified Permission Model)
+
+## API Stability & Compatibility
+
+- [ ] Treat DBus interface, SQLite schema, and C ABI as **Public API** — version them with the project
+- [ ] Prefer appending over modifying interfaces (add new methods/columns/fields rather than changing existing ones)
+- [ ] Pre-1.0: refactoring allowed but must provide migration path
+- [ ] Post-1.0: backward compatibility by default; breaking changes require major version bump + deprecation window
+- [ ] Document the DBus interface spec (`API.md`) as the source of truth — keep it in sync with code
+
+## Design Principle (scope filter)
+
+- [ ] Adopt the guiding principle: **Every system change is understandable, reversible, and recoverable** (每一次系统变更，都应可理解、可回滚、可恢复)
+- [ ] For any new feature, ask: does it make the system more understandable / more reversible / more recoverable? If no, it's not the current priority — use this to control scope creep
+
+## Experience / Polishing Features (post-core)
+
+- [ ] System Timeline: friendly Git-Log style (icons, not raw uid/dbus) view of transactions (install/enable/firewall/update/driver/recover) with drill-down + "restore to here"
+- [ ] Git-like transaction chain: HEAD → Transaction #N → #N-1; "restore to here" = checkout snapshot, user needn't know Git
+- [ ] Per-transaction metadata: Title / Author (System Manager) / Reason (User clicked Install) / Commit Message / snapshot ref / source / duration
+- [ ] Causality chain: draw cross-transaction "why system became this way" timeline (e.g., NVIDIA driver → initramfs → grub → reboot → kernel upgrade → broken), more useful than journalctl for users
+- [ ] Reason Tree: visualize SAT-solver result as dependency tree (OBS → ffmpeg→libx264, Qt6→..., PipeWire); click node → "why installed?" recursion — shows decisions, not just actions
+- [ ] System Digest (Wii Daily Log style): on boot / sysmanager open show friendly summary (installed/updated/snapshot/space/anomaly); normal vs developer mode detail levels
+- [ ] Weekly summary from real data: update/install counts, recovery count, uptime, disk growth, unused-app suggestions — not a fake "optimizer"
+- [ ] Anomaly digest: surface NVIDIA-reboot-needed / SMART wear / repeated crashes with [view reason] / [remind later]
+- [ ] Optional email digest (NAS / parents' PC / enterprise admin) — opt-in only; "Welcome back" greeting summarizing what happened during absence
+- [ ] Configuration Diff viewer: show before/after of /etc values (e.g., hostname, sshd Port) and file-level diffs in GUI
+- [ ] Health Check dashboard: CPU/memory/disk(SMART)/packages/snapshot/boot/security status with one-click fix
+- [ ] Dependency Graph: visualize SAT-resolved dependency tree (Steam → SDL → libdrm) expandable in GUI
+- [ ] Boot Analyzer: break down firmware/kernel/init/desktop boot times (Windows/macOS style)
+- [ ] Package Explorer: per-package repo/maintainer/license/deps/size/files view (no `rpm -ql` needed)
+- [ ] Offline Repair (Recovery): repair package DB / boot / initramfs without network
+- [ ] Diagnostic Bundle: generate report.zip (journal/dmesg/transaction/hardware/pkglist) for bug reports / issue upload
+- [ ] One-click migration: Export Profile (packages.json + config + user settings) / Import on new machine
+- [ ] Feature Profiles: Gaming (Steam/Gamemode/MangoHud/GPU driver), Developer (Go/Rust/Qt/Docker) — one-click enabling, distinct from software groups
+- [ ] Explain Mode: make every operation transparent (analyze deps → snapshot → install → update menu), with expandable "why" explanations
+
+## Unified Permission Model (key differentiator)
+
+- [ ] Build unified permission management UI (System Center > Applications > App > Permissions)
+- [ ] Support Flatpak sandbox permissions (network, camera, mic, downloads, home, notifications)
+- [ ] Runtime permission prompts (Android-style): allow once / always / deny on first camera/mic use
+- [ ] Expose fine-grained permissions in Software Center before install (what the app will get)
+- [ ] [Ambitious] Add permission declarations to native packages (permissions: network/camera/mic/home) and enforce via launcher using user namespaces / seccomp / Landlock
+- [ ] Goal: one consistent permission UI for both Flatpak and native apps; treat Flatpak as current best tool, not the only distribution method
+
+## Next Actions (priority order)
+
+- [ ] **WSL/Linux integration test** — run sysmgr daemon on real DBus session bus, walk through begin→add→preview→commit→rollback→history with sysman CLI, verify service backend calls systemctl on real units
+- [ ] **Implement Config Backend** — second real `transaction.Backend` that manages `/etc` files with checksum diff, backup on change, merge conflict detection
+- [ ] **System bus mode** — add `--system-bus` flag so daemon can connect to system bus (for production root daemon); keep session bus as default for development
+- [ ] **Daemon integration tests** — unit tests with mock DBus or script-based end-to-end tests against a real daemon in CI
+- [ ] **fmpm Backend placeholder** — define transaction actions for package install/remove/upgrade and wire to the existing `Backend` interface, ready for real SAT solver integration
+- [ ] **Snapshot/Restore library** — implement `librestore` with Btrfs snapshot create/list/rollback API, paired with automatic pre-update snapshots in the transaction Commit path

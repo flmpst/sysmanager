@@ -1,0 +1,185 @@
+package transaction
+
+import (
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/twlfo/sysmanager/libsyscore/state"
+)
+
+type ActionType string
+
+const (
+	ActionInstall      ActionType = "install"
+	ActionRemove       ActionType = "remove"
+	ActionEnable       ActionType = "enable"
+	ActionDisable      ActionType = "disable"
+	ActionModifyConfig ActionType = "modify_config"
+)
+
+type Action struct {
+	Type   ActionType        `json:"type"`
+	Target string            `json:"target"`
+	Params map[string]string `json:"params,omitempty"`
+}
+
+type TxStatus string
+
+const (
+	StatusPending    TxStatus = "pending"
+	StatusCommitted  TxStatus = "committed"
+	StatusRolledBack TxStatus = "rolled_back"
+	StatusFailed     TxStatus = "failed"
+)
+
+type Transaction struct {
+	ID          string           `json:"id"`
+	Actions     []Action         `json:"actions"`
+	StateBefore *state.SystemState `json:"state_before"`
+	StateAfter  *state.SystemState `json:"state_after"`
+	Status      TxStatus         `json:"status"`
+	CreatedAt   time.Time        `json:"created_at"`
+	CommittedAt *time.Time       `json:"committed_at,omitempty"`
+}
+
+type Manager struct {
+	backends []Backend
+	journal  *Journal
+	txIndex  uint64
+}
+
+func NewManager(j *Journal) *Manager {
+	return &Manager{
+		journal: j,
+		txIndex: 0,
+	}
+}
+
+func (m *Manager) RegisterBackend(b Backend) {
+	m.backends = append(m.backends, b)
+}
+
+func (m *Manager) Begin() (*Transaction, error) {
+	m.txIndex++
+	id := fmt.Sprintf("tx-%d-%d", time.Now().UnixMilli(), m.txIndex)
+	current := state.NewSystemState()
+	tx := &Transaction{
+		ID:          id,
+		Status:      StatusPending,
+		StateBefore: current,
+		CreatedAt:   time.Now(),
+	}
+	if err := m.journal.Save(tx); err != nil {
+		return nil, fmt.Errorf("journal save: %w", err)
+	}
+	return tx, nil
+}
+
+func (m *Manager) AddAction(tx *Transaction, act Action) error {
+	if tx.Status != StatusPending {
+		return errors.New("transaction is not pending")
+	}
+	valid := false
+	var lastErr error
+	for _, b := range m.backends {
+		if err := b.Validate(act, tx.StateBefore); err == nil {
+			valid = true
+			break
+		} else {
+			lastErr = err
+		}
+	}
+	if !valid {
+		return fmt.Errorf("no backend can handle action %s:%s: %w", act.Type, act.Target, lastErr)
+	}
+	tx.Actions = append(tx.Actions, act)
+	return m.journal.Save(tx)
+}
+
+func (m *Manager) Preview(tx *Transaction) (*state.Diff, error) {
+	if tx.Status != StatusPending {
+		return nil, errors.New("transaction is not pending")
+	}
+	current := tx.StateBefore
+	for _, act := range tx.Actions {
+		for _, b := range m.backends {
+			next, err := b.Apply(current, act)
+			if err == nil {
+				current = next
+				break
+			}
+		}
+	}
+	current.CapturedAt = time.Now()
+	return tx.StateBefore.Diff(current), nil
+}
+
+func (m *Manager) Commit(tx *Transaction) error {
+	if tx.Status != StatusPending {
+		return errors.New("transaction is not pending")
+	}
+
+	current := tx.StateBefore
+	for _, act := range tx.Actions {
+		applied := false
+		for _, b := range m.backends {
+			next, err := b.Apply(current, act)
+			if err == nil {
+				current = next
+				applied = true
+				break
+			}
+		}
+		if !applied {
+			tx.Status = StatusFailed
+			m.journal.Save(tx)
+			return fmt.Errorf("no backend could handle action %s:%s", act.Type, act.Target)
+		}
+	}
+
+	now := time.Now()
+	current.CapturedAt = now
+	tx.StateAfter = current
+	tx.Status = StatusCommitted
+	tx.CommittedAt = &now
+	return m.journal.Save(tx)
+}
+
+func (m *Manager) Rollback(tx *Transaction) error {
+	if tx.Status != StatusCommitted {
+		return errors.New("transaction is not committed")
+	}
+
+	current := tx.StateAfter
+	if current == nil {
+		current = tx.StateBefore
+	}
+	for i := len(tx.Actions) - 1; i >= 0; i-- {
+		act := tx.Actions[i]
+		reverted := false
+		for _, b := range m.backends {
+			next, err := b.Revert(current, act)
+			if err == nil {
+				current = next
+				reverted = true
+				break
+			}
+		}
+		if !reverted {
+			return fmt.Errorf("rollback failed on action %s:%s", act.Type, act.Target)
+		}
+	}
+
+	tx.StateAfter = current
+	tx.Status = StatusRolledBack
+	return m.journal.Save(tx)
+}
+
+func (m *Manager) Get(id string) (*Transaction, error) {
+	return m.journal.Get(id)
+}
+
+func (m *Manager) History() ([]*Transaction, error) {
+	return m.journal.List()
+}
