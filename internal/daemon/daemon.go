@@ -10,6 +10,7 @@ import (
 	fmpmbackend "github.com/twlfo/sysmanager/internal/backend/fmpm"
 	svcbackend "github.com/twlfo/sysmanager/internal/backend/service"
 	"github.com/twlfo/sysmanager/libsyscore/auth"
+	"github.com/twlfo/sysmanager/libsyscore/log"
 	"github.com/twlfo/sysmanager/libsyscore/transaction"
 )
 
@@ -124,15 +125,13 @@ func (d *Daemon) Start() error {
 	if d.busMode == BusModeSystem {
 		busMode = "system"
 	}
-	sim := ""
-	if d.simulate {
-		sim = " [simulation mode]"
-	}
-	fmt.Printf("sysmanagerd: %s bus %s, path %s%s\n", busMode, BusName, ObjectPath, sim)
+
+	log.Info("daemon started", "bus", busMode, "name", BusName, "path", ObjectPath, "sim", d.simulate)
 	return nil
 }
 
 func (d *Daemon) Stop() {
+	log.Info("daemon shutting down")
 	if d.journal != nil {
 		d.journal.Close()
 	}
@@ -145,11 +144,20 @@ func (d *Daemon) Manager() *transaction.Manager {
 	return d.manager
 }
 
+func (d *Daemon) logEvent(txID, eventType, payload string) {
+	if d.journal == nil {
+		return
+	}
+	if err := d.journal.LogEvent(txID, eventType, payload); err != nil {
+		log.Warn("failed to log event", "tx_id", txID, "event", eventType, "err", err)
+	}
+}
+
 // checkAuth wraps the authorizer and returns a DBus error if forbidden.
-// callerUID will be wired to real D-Bus caller identity in production.
 func (d *Daemon) checkAuth(method, target string) *dbus.Error {
 	result := d.authorizer.Authorize(0, auth.Action{Method: method, Target: target})
 	if !result.Allowed {
+		log.Warn("authorization denied", "method", method, "target", target, "reason", result.Reason)
 		return dbus.MakeFailedError(fmt.Errorf("authorization denied: %s", result.Reason))
 	}
 	return nil

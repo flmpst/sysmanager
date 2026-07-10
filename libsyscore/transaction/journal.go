@@ -30,6 +30,14 @@ func (j *Journal) Close() error {
 	return j.db.Close()
 }
 
+type Event struct {
+	ID        int64  `json:"id"`
+	TxID      string `json:"tx_id"`
+	Type      string `json:"event_type"`
+	Payload   string `json:"payload,omitempty"`
+	CreatedAt string `json:"created_at"`
+}
+
 func (j *Journal) migrate() error {
 	_, err := j.db.Exec(`
 		CREATE TABLE IF NOT EXISTS transactions (
@@ -40,9 +48,52 @@ func (j *Journal) migrate() error {
 			state_after TEXT,
 			created_at TEXT NOT NULL,
 			committed_at TEXT
+		);
+		CREATE TABLE IF NOT EXISTS events (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			tx_id TEXT NOT NULL,
+			event_type TEXT NOT NULL,
+			payload TEXT,
+			created_at TEXT NOT NULL
 		)
 	`)
 	return err
+}
+
+func (j *Journal) LogEvent(txID, eventType, payload string) error {
+	_, err := j.db.Exec(`INSERT INTO events (tx_id, event_type, payload, created_at) VALUES (?, ?, ?, ?)`,
+		txID, eventType, payload, time.Now().Format(time.RFC3339))
+	return err
+}
+
+func (j *Journal) Events(txID string) ([]Event, error) {
+	rows, err := j.db.Query(`SELECT id, tx_id, event_type, payload, created_at FROM events WHERE tx_id = ? ORDER BY id`, txID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanEvents(rows)
+}
+
+func (j *Journal) AllEvents() ([]Event, error) {
+	rows, err := j.db.Query(`SELECT id, tx_id, event_type, payload, created_at FROM events ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanEvents(rows)
+}
+
+func scanEvents(rows *sql.Rows) ([]Event, error) {
+	var events []Event
+	for rows.Next() {
+		var e Event
+		if err := rows.Scan(&e.ID, &e.TxID, &e.Type, &e.Payload, &e.CreatedAt); err != nil {
+			return nil, err
+		}
+		events = append(events, e)
+	}
+	return events, rows.Err()
 }
 
 func (j *Journal) Save(tx *Transaction) error {

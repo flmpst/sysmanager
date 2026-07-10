@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/twlfo/sysmanager/libsyscore/log"
 	"github.com/twlfo/sysmanager/libsyscore/state"
 	"github.com/twlfo/sysmanager/libsyscore/transaction"
 )
@@ -115,6 +116,7 @@ func (b *Backend) Apply(current *state.SystemState, act transaction.Action) (*st
 		if err := atomicWriteFile(path, finalContent, mode); err != nil {
 			return nil, fmt.Errorf("config: write %s: %w", path, err)
 		}
+		log.Info("config written", "path", path, "operation", operation, "bytes", len(finalContent), "hash", fmt.Sprintf("%x", sha256.Sum256(finalContent)))
 	} else {
 		var backupContent []byte
 		if currentExists {
@@ -262,11 +264,11 @@ func (b *Backend) checkConflict(path string, currentContent []byte, expectedChec
 }
 
 func (b *Backend) simulateApply(path, content string) {
-	fmt.Printf("[config backend] simulation: write %s (%d bytes)\n", path, len(content))
+	log.Info("config write", "path", path, "bytes", len(content), "mode", "simulate")
 }
 
 func (b *Backend) simulateRevert(path string) {
-	fmt.Printf("[config backend] simulation: revert %s from backup\n", path)
+	log.Info("config revert", "path", path, "mode", "simulate")
 }
 
 func parseMode(modeStr string) os.FileMode {

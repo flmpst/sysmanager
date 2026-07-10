@@ -8,12 +8,16 @@ import (
 	"syscall"
 
 	"github.com/twlfo/sysmanager/internal/daemon"
+	"github.com/twlfo/sysmanager/libsyscore/log"
 )
 
 func main() {
 	systemBus := flag.Bool("system-bus", false, "Connect to system bus instead of session bus")
 	simulate := flag.Bool("simulate", false, "Enable simulation mode for all backends (for testing)")
+	logLevel := flag.String("log-level", "info", "Log level: error, warn, info, debug, trace")
 	flag.Parse()
+
+	log.Init(log.LevelFromName(*logLevel))
 
 	mode := daemon.BusModeSession
 	if *systemBus {
@@ -32,9 +36,9 @@ func main() {
 	}
 	defer d.Stop()
 
-	fmt.Println("sysmgr: running (Ctrl+C to stop)")
+	log.Info("sysmgr running", "pid", os.Getpid())
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig
-	fmt.Println("\nsysmgr: shutting down")
+	log.Info("sysmgr shutting down")
 }

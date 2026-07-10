@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/twlfo/sysmanager/libsyscore/log"
 	"github.com/twlfo/sysmanager/libsyscore/state"
 	"github.com/twlfo/sysmanager/libsyscore/transaction"
 )
@@ -96,7 +97,7 @@ func (b *Backend) systemctl(unit string, enable bool) error {
 		if enable {
 			action = "enable"
 		}
-		fmt.Printf("[service backend] simulation: systemctl %s %s\n", action, unit)
+		log.Info("service "+action, "unit", unit, "mode", "simulate")
 		return nil
 	}
 
@@ -109,6 +110,7 @@ func (b *Backend) systemctl(unit string, enable bool) error {
 	if err != nil {
 		return fmt.Errorf("systemctl %s %s: %s: %w", action, unit, strings.TrimSpace(string(out)), err)
 	}
+	log.Info("service "+action, "unit", unit)
 	return nil
 }
 

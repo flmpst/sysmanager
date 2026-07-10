@@ -6,6 +6,7 @@ import (
 	"runtime"
 
 	fmpmapi "fmpm-core/api"
+	"github.com/twlfo/sysmanager/libsyscore/log"
 	"github.com/twlfo/sysmanager/libsyscore/state"
 	"github.com/twlfo/sysmanager/libsyscore/transaction"
 )
@@ -95,9 +96,7 @@ func (b *Backend) install(current *state.SystemState, act transaction.Action) (*
 		}
 		next.Packages[name] = orig
 
-		if b.simulate {
-			fmt.Printf("[fmpm backend] simulation: reinstall %s@%s (%s, %s)\n", name, orig.Version, orig.Arch, orig.Source)
-		}
+		log.Info("package reinstalled", "name", name, "version", orig.Version, "arch", orig.Arch, "source", orig.Source, "mode", map[bool]string{true: "simulate", false: "real"}[b.simulate])
 		return next, nil
 	}
 
@@ -131,9 +130,8 @@ func (b *Backend) install(current *state.SystemState, act transaction.Action) (*
 		Source:  source,
 	}
 
-	if b.simulate {
-		fmt.Printf("[fmpm backend] simulation: install %s@%s (%s, %s)\n", name, version, arch, source)
-	}
+	log.Info("package installed", "name", name, "version", version, "arch", arch, "source", source, "mode", map[bool]string{true: "simulate", false: "real"}[b.simulate])
+
 	return next, nil
 }
 
@@ -145,22 +143,20 @@ func (b *Backend) remove(current *state.SystemState, act transaction.Action) (*s
 		return nil, fmt.Errorf("fmpm: package %s is not installed", name)
 	}
 
-	b.backup[name] = pkg
+		b.backup[name] = pkg
 
-	if b.fmpm != nil && !b.simulate && runtime.GOOS == "linux" {
-		if err := b.fmpm.Remove(name); err != nil {
-			delete(b.backup, name)
-			return nil, fmt.Errorf("fmpm remove: %w", err)
+		if b.fmpm != nil && !b.simulate && runtime.GOOS == "linux" {
+			if err := b.fmpm.Remove(name); err != nil {
+				delete(b.backup, name)
+				return nil, fmt.Errorf("fmpm remove: %w", err)
+			}
 		}
-	}
 
-	next := copyState(current)
-	delete(next.Packages, name)
+		log.Info("package removed", "name", name, "version", pkg.Version, "mode", map[bool]string{true: "simulate", false: "real"}[b.simulate])
 
-	if b.simulate {
-		fmt.Printf("[fmpm backend] simulation: remove %s\n", name)
-	}
-	return next, nil
+		next := copyState(current)
+		delete(next.Packages, name)
+		return next, nil
 }
 
 func copyState(s *state.SystemState) *state.SystemState {

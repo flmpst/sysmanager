@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/godbus/dbus/v5"
+	"github.com/twlfo/sysmanager/libsyscore/log"
 	"github.com/twlfo/sysmanager/libsyscore/transaction"
 )
 
@@ -16,6 +17,8 @@ func (d *Daemon) BeginTransaction() (string, *dbus.Error) {
 	if txErr != nil {
 		return "", dbus.MakeFailedError(fmt.Errorf("begin: %w", txErr))
 	}
+	log.Info("transaction created", "id", tx.ID)
+	d.logEvent(tx.ID, "TransactionCreated", "")
 	return tx.ID, nil
 }
 
@@ -43,8 +46,11 @@ func (d *Daemon) AddActionWithParams(txID, actionType, target, paramsJSON string
 		Params: params,
 	}
 	if txErr := d.manager.AddAction(tx, act); txErr != nil {
+		log.Warn("add action failed", "tx_id", txID, "action", actionType, "target", target, "err", txErr)
 		return dbus.MakeFailedError(fmt.Errorf("add action: %w", txErr))
 	}
+	log.Info("action added", "tx_id", txID, "action", actionType, "target", target)
+	d.logEvent(txID, "ActionAdded", fmt.Sprintf(`{"type":"%s","target":"%s"}`, actionType, target))
 	return nil
 }
 
@@ -60,6 +66,8 @@ func (d *Daemon) Preview(txID string) (string, *dbus.Error) {
 	if txErr != nil {
 		return "", dbus.MakeFailedError(fmt.Errorf("preview: %w", txErr))
 	}
+	log.Debug("preview generated", "tx_id", txID, "changes", len(diff.Entries))
+	d.logEvent(txID, "PreviewGenerated", "")
 	return diff.JSON(), nil
 }
 
@@ -71,9 +79,15 @@ func (d *Daemon) Commit(txID string) *dbus.Error {
 	if txErr != nil {
 		return dbus.MakeFailedError(fmt.Errorf("get tx: %w", txErr))
 	}
+	log.Info("commit started", "tx_id", txID)
+	d.logEvent(txID, "CommitStarted", "")
 	if txErr := d.manager.Commit(tx); txErr != nil {
+		log.Warn("commit failed", "tx_id", txID, "err", txErr)
+		d.logEvent(txID, "CommitFailed", fmt.Sprintf(`{"error":"%s"}`, txErr.Error()))
 		return dbus.MakeFailedError(fmt.Errorf("commit: %w", txErr))
 	}
+	log.Info("commit finished", "tx_id", txID, "result", "success")
+	d.logEvent(txID, "CommitFinished", `{"result":"success"}`)
 	return nil
 }
 
@@ -85,9 +99,15 @@ func (d *Daemon) Rollback(txID string) *dbus.Error {
 	if txErr != nil {
 		return dbus.MakeFailedError(fmt.Errorf("get tx: %w", txErr))
 	}
+	log.Info("rollback started", "tx_id", txID)
+	d.logEvent(txID, "RollbackStarted", "")
 	if txErr := d.manager.Rollback(tx); txErr != nil {
+		log.Warn("rollback failed", "tx_id", txID, "err", txErr)
+		d.logEvent(txID, "RollbackFailed", fmt.Sprintf(`{"error":"%s"}`, txErr.Error()))
 		return dbus.MakeFailedError(fmt.Errorf("rollback: %w", txErr))
 	}
+	log.Info("rollback finished", "tx_id", txID, "result", "success")
+	d.logEvent(txID, "RollbackFinished", `{"result":"success"}`)
 	return nil
 }
 
@@ -106,5 +126,6 @@ func (d *Daemon) History() (string, *dbus.Error) {
 	if jErr != nil {
 		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
 	}
+	log.Debug("history queried", "count", len(txs))
 	return string(b), nil
 }
