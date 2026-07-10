@@ -27,8 +27,13 @@ Creates a new pending transaction and returns its ID.
 
 ### `AddAction(tx_id: String, action_type: String, target: String) → void`
 
-Adds an action to a pending transaction. Actions are validated against registered
-backends before being accepted.
+Adds an action to a pending transaction (without extra params).
+Equivalent to `AddActionWithParams(tx_id, action_type, target, "{}")`.
+
+### `AddActionWithParams(tx_id: String, action_type: String, target: String, params_json: String) → void`
+
+Adds an action to a pending transaction with typed parameters.
+Actions are validated against registered backends before being accepted.
 
 **Params**:
 
@@ -37,11 +42,21 @@ backends before being accepted.
 | tx_id       | String | Transaction ID from BeginTransaction |
 | action_type | String | One of: `install`, `remove`, `enable`, `disable`, `modify_config` |
 | target      | String | Package name, service name, or config path |
+| params_json | String | JSON object with action-specific params |
+
+**Action-specific params** (`params_json`):
+
+| Action Type    | Param              | Description                                    |
+|---------------|-------------------|------------------------------------------------|
+| `modify_config` | `content`         | New file content (required)                    |
+| `modify_config` | `mode`            | File mode as octal string, e.g. `"0644"` (optional) |
+| `modify_config` | `expected_checksum` | SHA256 of expected current content (conflict detection) |
 
 **Errors**:
 - transaction not found
 - transaction is not pending
 - backend validation failed
+- invalid params JSON
 
 ---
 
@@ -192,6 +207,5 @@ Callers should inspect error messages for diagnosis.
 
 The following methods are under consideration and **not yet part of the public API**:
 
-- `AddActionWithParams(tx_id, action_type, target, params_json)` — richer params
 - `DescribeTransaction(tx_id)` — human-readable summary
 - `PurgeHistory(before_timestamp)` — journal cleanup
