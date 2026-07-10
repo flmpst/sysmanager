@@ -1,6 +1,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
 	"os/signal"
@@ -10,7 +11,15 @@ import (
 )
 
 func main() {
-	d, err := daemon.New()
+	systemBus := flag.Bool("system-bus", false, "Connect to system bus instead of session bus")
+	flag.Parse()
+
+	mode := daemon.BusModeSession
+	if *systemBus {
+		mode = daemon.BusModeSystem
+	}
+
+	d, err := daemon.New(mode)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "sysmgr: %v\n", err)
 		os.Exit(1)

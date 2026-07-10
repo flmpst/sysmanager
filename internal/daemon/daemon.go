@@ -18,23 +18,36 @@ const (
 	Interface  = "org.flmp.SysManager"
 )
 
+type BusMode int
+
+const (
+	BusModeSession BusMode = iota
+	BusModeSystem
+)
+
 type Daemon struct {
+	busMode    BusMode
 	conn       *dbus.Conn
 	manager    *transaction.Manager
 	journal    *transaction.Journal
 	authorizer auth.Authorizer
 }
 
-func New() (*Daemon, error) {
-	conn, err := dbus.ConnectSessionBus()
+func New(mode BusMode) (*Daemon, error) {
+	var conn *dbus.Conn
+	var err error
+
+	switch mode {
+	case BusModeSystem:
+		conn, err = dbus.ConnectSystemBus()
+	default:
+		conn, err = dbus.ConnectSessionBus()
+	}
 	if err != nil {
 		return nil, fmt.Errorf("dbus connect: %w", err)
 	}
 
-	home, _ := os.UserHomeDir()
-	dbDir := filepath.Join(home, ".local", "share", "sysmanager")
-	os.MkdirAll(dbDir, 0755)
-	dbPath := filepath.Join(dbDir, "journal.db")
+	dbPath := resolveJournalPath(mode)
 
 	j, err := transaction.NewJournal(dbPath)
 	if err != nil {
@@ -46,15 +59,40 @@ func New() (*Daemon, error) {
 	mgr.RegisterBackend(cfgbackend.New())
 	mgr.RegisterBackend(svcbackend.New())
 
-	// Development: AllowAll. Production: swap with PolkitAuthorizer.
 	authorizer := &auth.AllowAll{}
 
 	return &Daemon{
+		busMode:    mode,
 		conn:       conn,
 		manager:    mgr,
 		journal:    j,
 		authorizer: authorizer,
 	}, nil
+}
+
+func resolveJournalPath(mode BusMode) string {
+	candidates := []string{}
+	if mode == BusModeSystem {
+		candidates = append(candidates, "/var/lib/sysmanager")
+	}
+	home, _ := os.UserHomeDir()
+	candidates = append(candidates, filepath.Join(home, ".local", "share", "sysmanager"))
+
+	for _, dir := range candidates {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			continue
+		}
+		testFile := filepath.Join(dir, ".write_test")
+		if err := os.WriteFile(testFile, []byte{}, 0644); err != nil {
+			continue
+		}
+		os.Remove(testFile)
+		return filepath.Join(dir, "journal.db")
+	}
+
+	fallback := filepath.Join(home, ".local", "share", "sysmanager")
+	os.MkdirAll(fallback, 0755)
+	return filepath.Join(fallback, "journal.db")
 }
 
 func (d *Daemon) Start() error {
@@ -68,7 +106,11 @@ func (d *Daemon) Start() error {
 
 	d.conn.Export(d, ObjectPath, Interface)
 
-	fmt.Printf("sysmanagerd: bus %s, path %s\n", BusName, ObjectPath)
+	mode := "session"
+	if d.busMode == BusModeSystem {
+		mode = "system"
+	}
+	fmt.Printf("sysmanagerd: %s bus %s, path %s\n", mode, BusName, ObjectPath)
 	return nil
 }
 
