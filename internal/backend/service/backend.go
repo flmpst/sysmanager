@@ -189,7 +189,7 @@ func (b *Backend) systemctl(unit, action string) error {
 }
 
 func (b *Backend) ListServices() ([]state.ServiceState, error) {
-	if !b.simulate && runtime.GOOS == "linux" {
+	if runtime.GOOS == "linux" {
 		return listSystemdUnits()
 	}
 	return nil, nil
