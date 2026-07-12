@@ -69,6 +69,17 @@ func isKnown(name string, known []string) bool {
 	return false
 }
 
+func (b *Backend) Plan(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
+	switch act.Type {
+	case transaction.ActionInstall:
+		return b.planInstall(current, act)
+	case transaction.ActionRemove:
+		return b.planRemove(current, act)
+	default:
+		return nil, fmt.Errorf("fmpm: unsupported action type %s", act.Type)
+	}
+}
+
 func (b *Backend) Apply(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
 	switch act.Type {
 	case transaction.ActionInstall:
@@ -91,25 +102,15 @@ func (b *Backend) Revert(current *state.SystemState, act transaction.Action) (*s
 	}
 }
 
-func (b *Backend) install(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
+func (b *Backend) planInstall(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
 	name := act.Target
+	next := copyState(current)
+	if next.Packages == nil {
+		next.Packages = make(map[string]state.PackageState)
+	}
 
 	if orig, ok := b.backup[name]; ok {
-		delete(b.backup, name)
-
-		if b.fmpm != nil && !b.simulate && runtime.GOOS == "linux" {
-			if err := b.fmpm.Install(name); err != nil {
-				return nil, fmt.Errorf("fmpm install: %w", err)
-			}
-		}
-
-		next := copyState(current)
-		if next.Packages == nil {
-			next.Packages = make(map[string]state.PackageState)
-		}
 		next.Packages[name] = orig
-
-		log.Info("package reinstalled", "name", name, "version", orig.Version, "arch", orig.Arch, "source", orig.Source, "mode", map[bool]string{true: "simulate", false: "real"}[b.simulate])
 		return next, nil
 	}
 
@@ -126,24 +127,50 @@ func (b *Backend) install(current *state.SystemState, act transaction.Action) (*
 		source = state.SourceOfficial
 	}
 
-	if b.fmpm != nil && !b.simulate && runtime.GOOS == "linux" {
-		if err := b.fmpm.Install(name); err != nil {
-			return nil, fmt.Errorf("fmpm install: %w", err)
-		}
-	}
-
-	next := copyState(current)
-	if next.Packages == nil {
-		next.Packages = make(map[string]state.PackageState)
-	}
 	next.Packages[name] = state.PackageState{
 		Name:    name,
 		Version: version,
 		Arch:    arch,
 		Source:  source,
 	}
+	return next, nil
+}
 
-	log.Info("package installed", "name", name, "version", version, "arch", arch, "source", source, "mode", map[bool]string{true: "simulate", false: "real"}[b.simulate])
+func (b *Backend) planRemove(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
+	name := act.Target
+	if _, exists := current.Packages[name]; !exists {
+		return nil, fmt.Errorf("fmpm: package %s is not installed", name)
+	}
+	next := copyState(current)
+	delete(next.Packages, name)
+	return next, nil
+}
+
+func (b *Backend) install(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
+	name := act.Target
+
+	_ = b.backup // backup map is used in planInstall via the backup check
+
+	if b.fmpm != nil && !b.simulate && runtime.GOOS == "linux" {
+		if err := b.fmpm.Install(name); err != nil {
+			return nil, fmt.Errorf("fmpm install: %w", err)
+		}
+	}
+
+	next, err := b.planInstall(current, act)
+	if err != nil {
+		return nil, err
+	}
+
+	var pkg state.PackageState
+	if orig, ok := b.backup[name]; ok {
+		delete(b.backup, name)
+		pkg = orig
+		log.Info("package reinstalled", "name", name, "version", pkg.Version, "arch", pkg.Arch, "source", pkg.Source, "mode", map[bool]string{true: "simulate", false: "real"}[b.simulate])
+	} else {
+		pkg = next.Packages[name]
+		log.Info("package installed", "name", name, "version", pkg.Version, "arch", pkg.Arch, "source", pkg.Source, "mode", map[bool]string{true: "simulate", false: "real"}[b.simulate])
+	}
 
 	return next, nil
 }
@@ -156,20 +183,23 @@ func (b *Backend) remove(current *state.SystemState, act transaction.Action) (*s
 		return nil, fmt.Errorf("fmpm: package %s is not installed", name)
 	}
 
-		b.backup[name] = pkg
+	b.backup[name] = pkg
 
-		if b.fmpm != nil && !b.simulate && runtime.GOOS == "linux" {
-			if err := b.fmpm.Remove(name); err != nil {
-				delete(b.backup, name)
-				return nil, fmt.Errorf("fmpm remove: %w", err)
-			}
+	if b.fmpm != nil && !b.simulate && runtime.GOOS == "linux" {
+		if err := b.fmpm.Remove(name); err != nil {
+			delete(b.backup, name)
+			return nil, fmt.Errorf("fmpm remove: %w", err)
 		}
+	}
 
-		log.Info("package removed", "name", name, "version", pkg.Version, "mode", map[bool]string{true: "simulate", false: "real"}[b.simulate])
+	next, err := b.planRemove(current, act)
+	if err != nil {
+		delete(b.backup, name)
+		return nil, err
+	}
 
-		next := copyState(current)
-		delete(next.Packages, name)
-		return next, nil
+	log.Info("package removed", "name", name, "version", pkg.Version, "mode", map[bool]string{true: "simulate", false: "real"}[b.simulate])
+	return next, nil
 }
 
 var commonPackages = []string{

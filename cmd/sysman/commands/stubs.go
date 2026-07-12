@@ -27,6 +27,10 @@ func init() {
 			Subcommands: []Command{
 				{Name: "enable", Description: "Enable a service", Handler: runSimple("enable")},
 				{Name: "disable", Description: "Disable a service", Handler: runSimple("disable")},
+				{Name: "start", Description: "Start a service", Handler: runSimple("start")},
+				{Name: "stop", Description: "Stop a service", Handler: runSimple("stop")},
+				{Name: "mask", Description: "Mask a service", Handler: runSimple("mask")},
+				{Name: "unmask", Description: "Unmask a service", Handler: runSimple("unmask")},
 				{Name: "list", Description: "List services", Handler: handleServiceList},
 			},
 		},

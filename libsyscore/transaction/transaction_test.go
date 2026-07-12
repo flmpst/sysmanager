@@ -14,6 +14,10 @@ func (m *mockBackend) Validate(act Action, current *state.SystemState) error {
 	return nil
 }
 
+func (m *mockBackend) Plan(current *state.SystemState, act Action) (*state.SystemState, error) {
+	return m.Apply(current, act)
+}
+
 func (m *mockBackend) Apply(current *state.SystemState, act Action) (*state.SystemState, error) {
 	next := copyStateForTest(current)
 	if act.Type == ActionInstall {

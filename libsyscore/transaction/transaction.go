@@ -15,6 +15,10 @@ const (
 	ActionRemove       ActionType = "remove"
 	ActionEnable       ActionType = "enable"
 	ActionDisable      ActionType = "disable"
+	ActionStart        ActionType = "start"
+	ActionStop         ActionType = "stop"
+	ActionMask         ActionType = "mask"
+	ActionUnmask       ActionType = "unmask"
 	ActionModifyConfig ActionType = "modify_config"
 )
 
@@ -110,7 +114,7 @@ func (m *Manager) Preview(tx *Transaction) (*state.Diff, error) {
 	current := tx.StateBefore
 	for _, act := range tx.Actions {
 		for _, b := range m.backends {
-			next, err := b.Apply(current, act)
+			next, err := b.Plan(current, act)
 			if err == nil {
 				current = next
 				break

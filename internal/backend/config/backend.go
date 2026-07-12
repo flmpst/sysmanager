@@ -62,6 +62,42 @@ func (b *Backend) Validate(act transaction.Action, current *state.SystemState) e
 	return nil
 }
 
+func (b *Backend) Plan(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
+	if act.Type != transaction.ActionModifyConfig {
+		return nil, fmt.Errorf("config: unsupported action type %s", act.Type)
+	}
+	path := act.Target
+	paramContent := act.Params["content"]
+	mode := parseMode(act.Params["mode"])
+	operation := act.Params["operation"]
+	if operation == "" {
+		operation = "replace"
+	}
+
+	var currentContent []byte
+	if existing, ok := current.Configs[path]; ok {
+		currentContent = existing.Content
+	}
+
+	finalContent, err := computeContent(currentContent, []byte(paramContent), operation)
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+
+	hash := sha256.Sum256(finalContent)
+	next := copyState(current)
+	if next.Configs == nil {
+		next.Configs = make(map[string]state.ConfigFileState)
+	}
+	next.Configs[path] = state.ConfigFileState{
+		Path:     path,
+		Content:  finalContent,
+		Checksum: fmt.Sprintf("%x", hash),
+		Mode:     mode,
+	}
+	return next, nil
+}
+
 func (b *Backend) Apply(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
 	if act.Type != transaction.ActionModifyConfig {
 		return nil, fmt.Errorf("config: unsupported action type %s", act.Type)

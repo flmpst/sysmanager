@@ -32,6 +32,7 @@ type ServiceState struct {
 	Name    string `json:"name"`
 	Enabled bool   `json:"enabled"`
 	Running bool   `json:"running"`
+	Masked  bool   `json:"masked,omitempty"`
 }
 
 type BootState struct {
