@@ -6,6 +6,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"github.com/twlfo/sysmanager/libsyscore/log"
+	"github.com/twlfo/sysmanager/libsyscore/state"
 	"github.com/twlfo/sysmanager/libsyscore/transaction"
 )
 
@@ -109,6 +110,56 @@ func (d *Daemon) Rollback(txID string) *dbus.Error {
 	log.Info("rollback finished", "tx_id", txID, "result", "success")
 	d.logEvent(txID, "RollbackFinished", `{"result":"success"}`)
 	return nil
+}
+
+func (d *Daemon) ListServices() (string, *dbus.Error) {
+	if err := d.checkAuth("ListServices", ""); err != nil {
+		return "", err
+	}
+	services, err := d.svcBackend.ListServices()
+	if err != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("list services: %w", err))
+	}
+	if services == nil {
+		services = []state.ServiceState{}
+	}
+	b, jErr := json.Marshal(services)
+	if jErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	log.Debug("listed services", "count", len(services))
+	return string(b), nil
+}
+
+func (d *Daemon) ReadConfig(path string) (string, *dbus.Error) {
+	if err := d.checkAuth("ReadConfig", path); err != nil {
+		return "", err
+	}
+	content, err := d.configBackend.ReadConfig(path)
+	if err != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("read config: %w", err))
+	}
+	log.Debug("read config", "path", path, "bytes", len(content))
+	return content, nil
+}
+
+func (d *Daemon) SearchPackages(query string) (string, *dbus.Error) {
+	if err := d.checkAuth("SearchPackages", ""); err != nil {
+		return "", err
+	}
+	if query == "" {
+		return "[]", nil
+	}
+	pkgs, err := d.fmpmBackend.SearchPackages(query)
+	if err != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("search packages: %w", err))
+	}
+	b, jErr := json.Marshal(pkgs)
+	if jErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	log.Debug("searched packages", "query", query, "hits", len(pkgs))
+	return string(b), nil
 }
 
 func (d *Daemon) SuggestPackage(name string) (string, bool, *dbus.Error) {

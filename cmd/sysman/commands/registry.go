@@ -36,6 +36,11 @@ var tree = []Command{
 		Description: "Configuration management",
 		Subcommands: []Command{
 			{
+				Name:        "get",
+				Description: "Show a config file content",
+				Handler:     handleConfigGet,
+			},
+			{
 				Name:        "file",
 				Description: "Low-level file operations",
 				Subcommands: []Command{
@@ -56,6 +61,15 @@ var tree = []Command{
 					},
 				},
 			},
+		},
+	},
+	{
+		Name:        "package",
+		Description: "Package management utilities",
+		Subcommands: []Command{
+			{Name: "search", Description: "Search packages in repositories", Handler: handlePackageSearch},
+			{Name: "info", Description: "Show package information (coming soon)", Handler: stubHandler("package info")},
+			{Name: "list", Description: "List installed packages (coming soon)", Handler: stubHandler("package list")},
 		},
 	},
 	{

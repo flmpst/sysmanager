@@ -2,6 +2,7 @@ package commands
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -37,4 +38,21 @@ func handleFileRemoveLine(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	params := fmt.Sprintf(`{"content":"%s","operation":"remove"}`, EscapeJSON(content))
 	RunTx(obj, "modify_config", path, params,
 		fmt.Sprintf("Will remove lines matching %q from: %s", content, path))
+}
+
+func handleConfigGet(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	if len(args) < 1 {
+		Fatal("usage: sysman config get <path>")
+	}
+	path := args[0]
+
+	var content string
+	err := obj.Call(Iface+".ReadConfig", 0, path).Store(&content)
+	if err != nil {
+		Fatal("error: %v", err)
+	}
+	fmt.Fprint(os.Stdout, content)
+	if len(content) > 0 && content[len(content)-1] != '\n' {
+		fmt.Fprintln(os.Stdout)
+	}
 }

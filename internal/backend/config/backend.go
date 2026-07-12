@@ -271,6 +271,17 @@ func (b *Backend) simulateRevert(path string) {
 	log.Info("config revert", "path", path, "mode", "simulate")
 }
 
+func (b *Backend) ReadConfig(path string) (string, error) {
+	if !b.simulate && runtime.GOOS == "linux" {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return "", fmt.Errorf("read %s: %w", path, err)
+		}
+		return string(data), nil
+	}
+	return "(simulated — no real file system access)", nil
+}
+
 func parseMode(modeStr string) os.FileMode {
 	if modeStr == "" {
 		return 0644

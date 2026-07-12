@@ -193,6 +193,55 @@ var commonPackages = []string{
 	"tmux", "screen", "byobu",
 }
 
+type RepoPkgInfo struct {
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Architecture string `json:"architecture"`
+	Description string `json:"description"`
+	Repository  string `json:"repository"`
+}
+
+func (b *Backend) SearchPackages(query string) ([]RepoPkgInfo, error) {
+	if query == "" {
+		return nil, nil
+	}
+	if b.fmpm != nil {
+		pkgs, err := b.fmpm.DB().SearchPackages(query)
+		if err != nil {
+			return nil, err
+		}
+		result := make([]RepoPkgInfo, 0, len(pkgs))
+		for _, p := range pkgs {
+			result = append(result, RepoPkgInfo{
+				Name:         p.Name,
+				Version:      p.Version,
+				Architecture: p.Architecture,
+				Description:  p.Description,
+				Repository:   p.Repository,
+			})
+		}
+		return result, nil
+	}
+
+	// sim mode: filter commonPackages
+	queryLower := strings.ToLower(query)
+	var result []RepoPkgInfo
+	for _, name := range commonPackages {
+		if strings.Contains(strings.ToLower(name), queryLower) {
+			result = append(result, RepoPkgInfo{
+				Name:        name,
+				Version:     "—",
+				Description: "common package (simulated)",
+				Repository:  "main",
+			})
+		}
+	}
+	if result == nil {
+		result = []RepoPkgInfo{}
+	}
+	return result, nil
+}
+
 type Suggestion struct {
 	Name  string  `json:"name"`
 	Score float64 `json:"score"`

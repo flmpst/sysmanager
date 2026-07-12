@@ -27,7 +27,7 @@ func init() {
 			Subcommands: []Command{
 				{Name: "enable", Description: "Enable a service", Handler: runSimple("enable")},
 				{Name: "disable", Description: "Disable a service", Handler: runSimple("disable")},
-				{Name: "list", Description: "List services (coming soon)", Handler: stubHandler("service list")},
+				{Name: "list", Description: "List services", Handler: handleServiceList},
 			},
 		},
 	)

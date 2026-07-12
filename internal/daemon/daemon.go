@@ -28,13 +28,15 @@ const (
 )
 
 type Daemon struct {
-	busMode     BusMode
-	conn        *dbus.Conn
-	manager     *transaction.Manager
-	journal     *transaction.Journal
-	authorizer  auth.Authorizer
-	simulate    bool
-	fmpmBackend *fmpmbackend.Backend
+	busMode      BusMode
+	conn         *dbus.Conn
+	manager      *transaction.Manager
+	journal      *transaction.Journal
+	authorizer   auth.Authorizer
+	simulate     bool
+	fmpmBackend  *fmpmbackend.Backend
+	configBackend *cfgbackend.Backend
+	svcBackend  *svcbackend.Backend
 }
 
 func New(mode BusMode) (*Daemon, error) {
@@ -70,21 +72,25 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 	}
 
 	mgr := transaction.NewManager(j)
-	mgr.RegisterBackend(cfgbackend.New())
-	mgr.RegisterBackend(svcbackend.New())
+	cfgB := cfgbackend.New()
+	svcB := svcbackend.New()
 	fmpmB := fmpmbackend.New()
+	mgr.RegisterBackend(cfgB)
+	mgr.RegisterBackend(svcB)
 	mgr.RegisterBackend(fmpmB)
 
 	authorizer := &auth.AllowAll{}
 
 	return &Daemon{
-		busMode:     mode,
-		conn:        conn,
-		manager:     mgr,
-		journal:     j,
-		authorizer:  authorizer,
-		simulate:    simulate,
-		fmpmBackend: fmpmB,
+		busMode:       mode,
+		conn:          conn,
+		manager:       mgr,
+		journal:       j,
+		authorizer:    authorizer,
+		simulate:      simulate,
+		fmpmBackend:   fmpmB,
+		configBackend: cfgB,
+		svcBackend:    svcB,
 	}, nil
 }
 

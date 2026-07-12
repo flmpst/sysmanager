@@ -114,6 +114,47 @@ func (b *Backend) systemctl(unit string, enable bool) error {
 	return nil
 }
 
+func (b *Backend) ListServices() ([]state.ServiceState, error) {
+	if !b.simulate && runtime.GOOS == "linux" {
+		return listSystemdUnits()
+	}
+	return nil, nil
+}
+
+func listSystemdUnits() ([]state.ServiceState, error) {
+	cmd := exec.Command("systemctl", "list-units", "--type=service", "--all", "--no-legend", "--no-pager")
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("systemctl list-units: %w", err)
+	}
+	var services []state.ServiceState
+	for _, line := range strings.Split(string(out), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 4 {
+			continue
+		}
+		name := strings.TrimSuffix(fields[0], ".service")
+		// Only include .service units (the output already does this, but be safe)
+		if !strings.HasSuffix(fields[0], ".service") {
+			continue
+		}
+		load := fields[1]
+		active := fields[2]
+		sub := fields[3]
+		_ = load
+		services = append(services, state.ServiceState{
+			Name:    name,
+			Enabled: sub == "enabled",
+			Running: active == "active",
+		})
+	}
+	return services, nil
+}
+
 func copyState(s *state.SystemState) *state.SystemState {
 	next := state.NewSystemState()
 	if s == nil {
