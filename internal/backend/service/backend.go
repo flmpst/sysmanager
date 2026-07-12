@@ -116,6 +116,14 @@ func (b *Backend) Apply(current *state.SystemState, act transaction.Action) (*st
 		return nil, fmt.Errorf("service: unsupported action type %s", act.Type)
 	}
 
+	// refresh Running from systemctl so state matches reality
+	if s, ok := next.Services[act.Target]; ok {
+		if running, err := isRunning(act.Target); err == nil {
+			s.Running = running
+		}
+		next.Services[act.Target] = s
+	}
+
 	return next, nil
 }
 
@@ -171,7 +179,27 @@ func (b *Backend) Revert(current *state.SystemState, act transaction.Action) (*s
 		}
 	}
 
+	// refresh Running from systemctl
+	if s, ok := next.Services[act.Target]; ok {
+		if running, err := isRunning(act.Target); err == nil {
+			s.Running = running
+		}
+		next.Services[act.Target] = s
+	}
+
 	return next, nil
+}
+
+func isRunning(unit string) (bool, error) {
+	if runtime.GOOS != "linux" {
+		return false, nil
+	}
+	cmd := exec.Command("systemctl", "is-active", unit)
+	out, err := cmd.Output()
+	if err != nil {
+		return false, nil // not running or error
+	}
+	return strings.TrimSpace(string(out)) == "active", nil
 }
 
 func (b *Backend) systemctl(unit, action string) error {
