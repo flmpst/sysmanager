@@ -292,11 +292,32 @@ func PrettyJSON(raw string) string {
 		}
 		fmt.Fprintf(&b, "  %s %s/%s\n", icon, e.Component, e.Key)
 		if e.Type == "changed" {
-			b.WriteString(fmt.Sprintf("      before: %v\n", e.Before))
-			b.WriteString(fmt.Sprintf("      after:  %v\n", e.After))
+			fmt.Fprintf(&b, "      before: %s\n", formatValue(e.Before))
+			fmt.Fprintf(&b, "      after:  %s\n", formatValue(e.After))
 		}
 	}
 	return b.String()
+}
+
+func formatValue(v any) string {
+	if v == nil {
+		return "-"
+	}
+	m, ok := v.(map[string]interface{})
+	if !ok {
+		return fmt.Sprintf("%v", v)
+	}
+	// sort keys for deterministic output
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var parts []string
+	for _, k := range keys {
+		parts = append(parts, fmt.Sprintf("%s=%v", k, m[k]))
+	}
+	return strings.Join(parts, "  ")
 }
 
 func EscapeJSON(s string) string {
