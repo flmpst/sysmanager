@@ -211,20 +211,30 @@ func listSystemdUnits() ([]state.ServiceState, error) {
 		if len(fields) < 4 {
 			continue
 		}
-		name := strings.TrimSuffix(fields[0], ".service")
-		// Only include .service units (the output already does this, but be safe)
 		if !strings.HasSuffix(fields[0], ".service") {
 			continue
 		}
-		load := fields[1]
+		name := strings.TrimSuffix(fields[0], ".service")
+
+		// skip template instances (user sessions, etc.)
+		if strings.Contains(name, "@") {
+			continue
+		}
+
 		active := fields[2]
 		sub := fields[3]
-		_ = load
+
+		desc := ""
+		if len(fields) > 4 {
+			desc = strings.Join(fields[4:], " ")
+		}
+
 		services = append(services, state.ServiceState{
-			Name:    name,
-			Enabled: sub == "enabled",
-			Running: active == "active",
-			Masked:  sub == "masked",
+			Name:        name,
+			Enabled:     sub == "enabled",
+			Running:     active == "active",
+			Masked:      sub == "masked",
+			Description: desc,
 		})
 	}
 	return services, nil

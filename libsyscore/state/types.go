@@ -29,10 +29,11 @@ type ConfigFileState struct {
 }
 
 type ServiceState struct {
-	Name    string `json:"name"`
-	Enabled bool   `json:"enabled"`
-	Running bool   `json:"running"`
-	Masked  bool   `json:"masked,omitempty"`
+	Name        string `json:"name"`
+	Enabled     bool   `json:"enabled"`
+	Running     bool   `json:"running"`
+	Masked      bool   `json:"masked,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 type BootState struct {

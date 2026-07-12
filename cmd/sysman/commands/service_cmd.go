@@ -9,9 +9,11 @@ import (
 )
 
 type svcEntry struct {
-	Name    string `json:"name"`
-	Enabled bool   `json:"enabled"`
-	Running bool   `json:"running"`
+	Name        string `json:"name"`
+	Enabled     bool   `json:"enabled"`
+	Running     bool   `json:"running"`
+	Masked      bool   `json:"masked,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 func handleServiceList(conn *dbus.Conn, obj dbus.BusObject, args []string) {
@@ -37,7 +39,14 @@ func handleServiceList(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 		if s.Enabled {
 			enabled = "enabled"
 		}
-		fmt.Fprintf(os.Stdout, "  %s %-30s %s\n", status, s.Name, enabled)
+		if s.Masked {
+			enabled = "masked"
+		}
+		desc := s.Description
+		if desc == "" {
+			desc = "—"
+		}
+		fmt.Fprintf(os.Stdout, "  %s %-30s %-10s %s\n", status, s.Name, enabled, desc)
 	}
 	fmt.Fprintf(os.Stderr, "\n  %d services\n", len(services))
 }
