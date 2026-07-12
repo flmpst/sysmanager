@@ -20,8 +20,12 @@ func main() {
 	log.Init(log.LevelFromName(*logLevel))
 
 	mode := daemon.BusModeSession
-	if *systemBus {
+	if *systemBus || os.Geteuid() == 0 {
 		mode = daemon.BusModeSystem
+	}
+
+	if os.Geteuid() == 0 && !*systemBus {
+		log.Info("running as root; using system bus (override with --system-bus=false)")
 	}
 
 	d, err := daemon.NewWithOptions(mode, *simulate)

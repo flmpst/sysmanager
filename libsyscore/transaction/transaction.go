@@ -197,6 +197,14 @@ func (m *Manager) Cancel(tx *Transaction) error {
 	return m.journal.Save(tx)
 }
 
+func (m *Manager) LastState() *state.SystemState {
+	last, _ := m.journal.LastCommitted()
+	if last != nil && last.StateAfter != nil {
+		return last.StateAfter
+	}
+	return state.NewSystemState()
+}
+
 func (m *Manager) Get(id string) (*Transaction, error) {
 	return m.journal.Get(id)
 }

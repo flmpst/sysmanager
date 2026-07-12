@@ -123,6 +123,23 @@ func (d *Daemon) ListServices() (string, *dbus.Error) {
 	if services == nil {
 		services = []state.ServiceState{}
 	}
+
+	// merge in service state from committed transactions
+	txState := d.manager.LastState()
+	if txState != nil {
+		seen := make(map[string]int)
+		for i, s := range services {
+			seen[s.Name] = i
+		}
+		for name, ss := range txState.Services {
+			if idx, ok := seen[name]; ok {
+				services[idx] = ss
+			} else {
+				services = append(services, ss)
+			}
+		}
+	}
+
 	b, jErr := json.Marshal(services)
 	if jErr != nil {
 		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
