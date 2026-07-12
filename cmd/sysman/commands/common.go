@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -15,16 +17,28 @@ const (
 	Iface      = "org.flmp.SysManager"
 )
 
+type actionDef struct {
+	Type   string
+	Target string
+	Params string
+}
+
 func RunTx(obj dbus.BusObject, actType, target, paramsJSON, title string) {
+	RunMultiTx(obj, []actionDef{{Type: actType, Target: target, Params: paramsJSON}}, title)
+}
+
+func RunMultiTx(obj dbus.BusObject, actions []actionDef, title string) {
 	var txID string
 	err := obj.Call(Iface+".BeginTransaction", 0).Store(&txID)
 	if err != nil {
 		Fatal("error: %v", err)
 	}
 
-	err = obj.Call(Iface+".AddActionWithParams", 0, txID, actType, target, paramsJSON).Store()
-	if err != nil {
-		Fatal("error: %v", err)
+	for _, a := range actions {
+		err = obj.Call(Iface+".AddActionWithParams", 0, txID, a.Type, a.Target, a.Params).Store()
+		if err != nil {
+			Fatal("error: %v", err)
+		}
 	}
 
 	fmt.Println(title)
@@ -34,7 +48,18 @@ func RunTx(obj dbus.BusObject, actType, target, paramsJSON, title string) {
 	if err != nil {
 		Fatal("error: %v", err)
 	}
-	fmt.Println(PrettyJSON(preview))
+	pretty := PrettyJSON(preview)
+
+	if !hasChanges(pretty) {
+		if len(actions) == 1 && actions[0].Type == "install" {
+			fmt.Printf("  package %s is already installed\n", actions[0].Target)
+		} else {
+			fmt.Println("  nothing to do")
+		}
+		return
+	}
+
+	fmt.Println(pretty)
 
 	if !Confirm("Continue?") {
 		fmt.Println("cancelled")
@@ -49,13 +74,165 @@ func RunTx(obj dbus.BusObject, actType, target, paramsJSON, title string) {
 	fmt.Println("done")
 }
 
+func hasChanges(pretty string) bool {
+	return !strings.Contains(pretty, "(no changes)")
+}
+
+var commonPackages = []string{
+	"firefox", "thunderbird", "chromium", "brave", "librewolf",
+	"vim", "neovim", "emacs", "nano", "helix",
+	"curl", "wget", "git", "mercurial", "subversion",
+	"openssh", "openssl", "ca-certificates",
+	"systemd", "udev", "dbus", "polkit",
+	"pipewire", "pulseaudio", "alsa-utils",
+	"NetworkManager", "dhcpcd", "systemd-resolved",
+	"linux", "linux-firmware", "linux-headers",
+	"gcc", "clang", "make", "cmake", "python3", "go", "rust",
+	"nginx", "apache2", "lighttpd",
+	"mariadb", "postgresql", "sqlite",
+	"docker", "podman", "containerd",
+	"flatpak", "snapd",
+	"sudo", "doas",
+	"bash", "zsh", "fish", "dash",
+	"htop", "btop", "iftop", "iotop",
+	"neofetch", "fastfetch", "screenfetch",
+	"tmux", "screen", "byobu",
+}
+
 func runSimple(actType string) func(*dbus.Conn, dbus.BusObject, []string) {
 	return func(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 		if len(args) < 1 {
-			Fatal("usage: sysman %s <name>", actType)
+			Fatal("usage: sysman %s <name> [--no-suggest]", actType)
 		}
-		RunTx(obj, actType, args[0], "{}", fmt.Sprintf("Will %s: %s", actType, args[0]))
+
+		noSuggest := false
+		names := args
+		if len(args) > 1 && args[len(args)-1] == "--no-suggest" {
+			noSuggest = true
+			names = args[:len(args)-1]
+		}
+
+		if !noSuggest && (actType == "install" || actType == "remove") {
+			names = suggestNames(obj, names)
+		}
+
+		var actions []actionDef
+		for _, name := range names {
+			actions = append(actions, actionDef{Type: actType, Target: name, Params: "{}"})
+		}
+
+		targets := strings.Join(names, ", ")
+		RunMultiTx(obj, actions, fmt.Sprintf("Will %s: %s", actType, targets))
 	}
+}
+
+func suggestNames(obj dbus.BusObject, names []string) []string {
+	result := make([]string, len(names))
+	for i, name := range names {
+		result[i] = suggestOne(obj, name)
+	}
+	return result
+}
+
+type suggestion struct {
+	Name  string  `json:"name"`
+	Score float64 `json:"score"`
+}
+
+func suggestOne(obj dbus.BusObject, name string) string {
+	if name == "" {
+		return name
+	}
+
+	// try daemon first
+	exact, suggestions := daemonSuggestions(obj, name)
+	if exact {
+		if len(suggestions) > 0 {
+			fmt.Fprintf(os.Stderr, "Package %q not found.\n\nPossible matches:\n", name)
+			for i, s := range suggestions {
+				fmt.Fprintf(os.Stderr, "  %d) %s (score: %.2f)\n", i+1, s.Name, s.Score)
+			}
+			fmt.Fprintln(os.Stderr)
+			if len(suggestions) == 1 {
+				if Confirm(fmt.Sprintf("Use %s?", suggestions[0].Name)) {
+					return suggestions[0].Name
+				}
+			} else {
+				fmt.Fprintf(os.Stderr, "Select a package [1-%d] or press Enter to abort: ", len(suggestions))
+				var answer string
+				fmt.Scanln(&answer)
+				if answer != "" {
+					idx := 0
+					if _, err := fmt.Sscanf(answer, "%d", &idx); err == nil && idx >= 1 && idx <= len(suggestions) {
+						return suggestions[idx-1].Name
+					}
+				}
+				os.Exit(0)
+			}
+			os.Exit(0)
+		}
+		return name // exact match
+	}
+
+	// daemon unavailable or said "no match, no suggestions" — fallback
+	for _, k := range commonPackages {
+		if name == k {
+			return name
+		}
+	}
+
+	var candidates []struct {
+		name string
+		dist int
+	}
+	for _, k := range commonPackages {
+		d := levenshtein(name, k)
+		if d <= 2 || strings.HasPrefix(k, name) || strings.HasPrefix(name, k) {
+			candidates = append(candidates, struct {
+				name string
+				dist int
+			}{k, d})
+		}
+	}
+
+	if len(candidates) > 0 {
+		sort.Slice(candidates, func(i, j int) bool {
+			return candidates[i].dist < candidates[j].dist
+		})
+		best := candidates[0].name
+		fmt.Fprintf(os.Stderr, "Package %q not found.\n\nDid you mean:\n  %s\n\n", name, best)
+		if Confirm("Use this name?") {
+			return best
+		}
+		return name
+	}
+
+	// No close match — warn but let user decide
+	fmt.Fprintf(os.Stderr, "Package %q is not a known package.\n\n", name)
+	if !Confirm("Install anyway?") {
+		os.Exit(0)
+	}
+	return name
+}
+
+func daemonSuggestions(obj dbus.BusObject, name string) (responded bool, suggestions []suggestion) {
+	var raw string
+	var known bool
+	err := obj.Call(Iface+".SuggestPackage", 0, name).Store(&raw, &known)
+	if err != nil || raw == "" {
+		return false, nil // daemon unavailable — use fallback
+	}
+	if known && raw == "[]" {
+		return true, nil // exact match — use name as-is
+	}
+	if !known && raw == "[]" {
+		return false, nil // daemon says no match, no suggestions — fallback to local
+	}
+	var result []suggestion
+	if jErr := json.Unmarshal([]byte(raw), &result); jErr != nil {
+		return false, nil
+	}
+	return true, result // has candidates
 }
 
 func stubHandler(name string) func(*dbus.Conn, dbus.BusObject, []string) {
@@ -125,4 +302,39 @@ func EscapeJSON(s string) string {
 
 func dbusCall(obj dbus.BusObject, method string, args ...any) *dbus.Call {
 	return obj.Call(Iface+"."+method, 0, args...)
+}
+
+func levenshtein(a, b string) int {
+	if a == b {
+		return 0
+	}
+	la, lb := utf8.RuneCountInString(a), utf8.RuneCountInString(b)
+	if la == 0 {
+		return lb
+	}
+	if lb == 0 {
+		return la
+	}
+	if la > lb {
+		a, b = b, a
+		la, lb = lb, la
+	}
+	row := make([]int, la+1)
+	for i := range row {
+		row[i] = i
+	}
+	for i := 1; i <= lb; i++ {
+		prev := i
+		for j := 1; j <= la; j++ {
+			cost := 1
+			if rune(a[j-1]) == rune(b[i-1]) {
+				cost = 0
+			}
+			val := min(row[j]+1, min(prev+1, row[j-1]+cost))
+			row[j-1] = prev
+			prev = val
+		}
+		row[la] = prev
+	}
+	return row[la]
 }

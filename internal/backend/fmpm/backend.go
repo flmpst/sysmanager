@@ -2,8 +2,12 @@ package fmpm
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"runtime"
+	"sort"
+	"strings"
+	"unicode/utf8"
 
 	fmpmapi "fmpm-core/api"
 	"github.com/twlfo/sysmanager/libsyscore/log"
@@ -54,6 +58,15 @@ func (b *Backend) Validate(act transaction.Action, current *state.SystemState) e
 	default:
 		return fmt.Errorf("fmpm: unsupported action type %s", act.Type)
 	}
+}
+
+func isKnown(name string, known []string) bool {
+	for _, k := range known {
+		if name == k {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *Backend) Apply(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
@@ -157,6 +170,153 @@ func (b *Backend) remove(current *state.SystemState, act transaction.Action) (*s
 		next := copyState(current)
 		delete(next.Packages, name)
 		return next, nil
+}
+
+var commonPackages = []string{
+	"firefox", "thunderbird", "chromium", "brave", "librewolf",
+	"vim", "neovim", "emacs", "nano", "helix",
+	"curl", "wget", "git", "mercurial", "subversion",
+	"openssh", "openssl", "ca-certificates",
+	"systemd", "udev", "dbus", "polkit",
+	"pipewire", "pulseaudio", "alsa-utils",
+	"NetworkManager", "dhcpcd", "systemd-resolved",
+	"linux", "linux-firmware", "linux-headers",
+	"gcc", "clang", "make", "cmake", "python3", "go", "rust",
+	"nginx", "apache2", "lighttpd",
+	"mariadb", "postgresql", "sqlite",
+	"docker", "podman", "containerd",
+	"flatpak", "snapd", "snap",
+	"sudo", "doas", "wheel",
+	"bash", "zsh", "fish", "dash",
+	"htop", "btop", "iftop", "iotop",
+	"neofetch", "fastfetch", "screenfetch",
+	"tmux", "screen", "byobu",
+}
+
+type Suggestion struct {
+	Name  string  `json:"name"`
+	Score float64 `json:"score"`
+}
+
+func (b *Backend) SuggestPackages(input string) []Suggestion {
+	if input == "" {
+		return nil
+	}
+
+	known := b.getAllKnownPackages()
+
+	// exact match — no suggestion needed
+	for _, k := range known {
+		if input == k {
+			return nil
+		}
+	}
+
+	type candidate struct {
+		name string
+		dist int
+	}
+	var candidates []candidate
+	for _, k := range known {
+		d := levenshtein(input, k)
+		if d <= 2 || strings.HasPrefix(k, input) || strings.HasPrefix(input, k) {
+			candidates = append(candidates, candidate{k, d})
+		}
+	}
+
+	if len(candidates) == 0 {
+		return nil
+	}
+
+	sort.Slice(candidates, func(i, j int) bool {
+		return candidates[i].dist < candidates[j].dist
+	})
+
+	limit := 5
+	if len(candidates) < limit {
+		limit = len(candidates)
+	}
+
+	result := make([]Suggestion, 0, limit)
+	maxInputLen := utf8.RuneCountInString(input)
+	for _, c := range candidates[:limit] {
+		maxLen := max(maxInputLen, utf8.RuneCountInString(c.name))
+		score := 1.0 - float64(c.dist)/float64(maxLen)
+		result = append(result, Suggestion{
+			Name:  c.name,
+			Score: math.Round(score*100) / 100,
+		})
+	}
+	return result
+}
+
+func (b *Backend) IsKnown(name string) bool {
+	for _, k := range b.getAllKnownPackages() {
+		if name == k {
+			return true
+		}
+	}
+	return false
+}
+
+func (b *Backend) getAllKnownPackages() []string {
+	seen := make(map[string]bool)
+
+	// baseline: common packages
+	for _, p := range commonPackages {
+		seen[p] = true
+	}
+
+	// real mode: merge with repo packages
+	if b.fmpm != nil {
+		pkgs, err := b.fmpm.DB().SearchPackages("")
+		if err == nil {
+			for _, p := range pkgs {
+				seen[p.Name] = true
+			}
+		}
+	}
+
+	result := make([]string, 0, len(seen))
+	for name := range seen {
+		result = append(result, name)
+	}
+	return result
+}
+
+func levenshtein(a, b string) int {
+	if a == b {
+		return 0
+	}
+	la, lb := utf8.RuneCountInString(a), utf8.RuneCountInString(b)
+	if la == 0 {
+		return lb
+	}
+	if lb == 0 {
+		return la
+	}
+	if la > lb {
+		a, b = b, a
+		la, lb = lb, la
+	}
+	row := make([]int, la+1)
+	for i := range row {
+		row[i] = i
+	}
+	for i := 1; i <= lb; i++ {
+		prev := i
+		for j := 1; j <= la; j++ {
+			cost := 1
+			if rune(a[j-1]) == rune(b[i-1]) {
+				cost = 0
+			}
+			val := min(row[j]+1, min(prev+1, row[j-1]+cost))
+			row[j-1] = prev
+			prev = val
+		}
+		row[la] = prev
+	}
+	return row[la]
 }
 
 func copyState(s *state.SystemState) *state.SystemState {

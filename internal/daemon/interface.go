@@ -111,6 +111,28 @@ func (d *Daemon) Rollback(txID string) *dbus.Error {
 	return nil
 }
 
+func (d *Daemon) SuggestPackage(name string) (string, bool, *dbus.Error) {
+	if err := d.checkAuth("SuggestPackage", name); err != nil {
+		return "", false, err
+	}
+	suggestions := d.fmpmBackend.SuggestPackages(name)
+	if suggestions == nil {
+		// nil means exact match or no close matches.
+		// Check: if nothing matched, suggestions is nil and "no match".
+		// We need to distinguish: check exact match here.
+		if d.fmpmBackend.IsKnown(name) {
+			return "[]", true, nil // exact match — known
+		}
+		return "[]", false, nil // not known, no suggestions
+	}
+	b, jErr := json.Marshal(suggestions)
+	if jErr != nil {
+		return "", false, dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	log.Debug("suggest package", "input", name, "hits", len(suggestions))
+	return string(b), true, nil
+}
+
 func (d *Daemon) History() (string, *dbus.Error) {
 	if err := d.checkAuth("History", ""); err != nil {
 		return "", err
