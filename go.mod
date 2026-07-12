@@ -1,4 +1,4 @@
-module github.com/twlfo/sysmanager
+module codeberg.org/flmp/sysmanager
 
 go 1.26.4
 

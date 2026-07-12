@@ -3,7 +3,7 @@ package transaction
 import (
 	"testing"
 
-	"github.com/twlfo/sysmanager/libsyscore/state"
+	"codeberg.org/flmp/sysmanager/libsyscore/state"
 )
 
 type mockBackend struct{}

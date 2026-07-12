@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/twlfo/sysmanager/libsyscore/state"
+	"codeberg.org/flmp/sysmanager/libsyscore/state"
 )
 
 type ActionType string

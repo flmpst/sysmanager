@@ -6,12 +6,12 @@ import (
 	"path/filepath"
 
 	"github.com/godbus/dbus/v5"
-	cfgbackend "github.com/twlfo/sysmanager/internal/backend/config"
-	fmpmbackend "github.com/twlfo/sysmanager/internal/backend/fmpm"
-	svcbackend "github.com/twlfo/sysmanager/internal/backend/service"
-	"github.com/twlfo/sysmanager/libsyscore/auth"
-	"github.com/twlfo/sysmanager/libsyscore/log"
-	"github.com/twlfo/sysmanager/libsyscore/transaction"
+	cfgbackend "codeberg.org/flmp/sysmanager/internal/backend/config"
+	fmpmbackend "codeberg.org/flmp/sysmanager/internal/backend/fmpm"
+	svcbackend "codeberg.org/flmp/sysmanager/internal/backend/service"
+	"codeberg.org/flmp/sysmanager/libsyscore/auth"
+	"codeberg.org/flmp/sysmanager/libsyscore/log"
+	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
 )
 
 const (

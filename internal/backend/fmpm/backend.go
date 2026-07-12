@@ -10,9 +10,9 @@ import (
 	"unicode/utf8"
 
 	fmpmapi "fmpm-core/api"
-	"github.com/twlfo/sysmanager/libsyscore/log"
-	"github.com/twlfo/sysmanager/libsyscore/state"
-	"github.com/twlfo/sysmanager/libsyscore/transaction"
+	"codeberg.org/flmp/sysmanager/libsyscore/log"
+	"codeberg.org/flmp/sysmanager/libsyscore/state"
+	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
 )
 
 const backendName = "fmpm"

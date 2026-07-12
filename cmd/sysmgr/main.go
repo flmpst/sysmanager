@@ -7,8 +7,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/twlfo/sysmanager/internal/daemon"
-	"github.com/twlfo/sysmanager/libsyscore/log"
+	"codeberg.org/flmp/sysmanager/internal/daemon"
+	"codeberg.org/flmp/sysmanager/libsyscore/log"
 )
 
 func main() {

@@ -1,6 +1,6 @@
 package transaction
 
-import "github.com/twlfo/sysmanager/libsyscore/state"
+import "codeberg.org/flmp/sysmanager/libsyscore/state"
 
 type Backend interface {
 	Name() string

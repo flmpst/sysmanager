@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"github.com/godbus/dbus/v5"
-	"github.com/twlfo/sysmanager/cmd/sysman/commands"
+	"codeberg.org/flmp/sysmanager/cmd/sysman/commands"
 )
 
 func main() {

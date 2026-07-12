@@ -6,10 +6,10 @@ import (
 	"testing"
 
 	"github.com/godbus/dbus/v5"
-	cfgbackend "github.com/twlfo/sysmanager/internal/backend/config"
-	svcbackend "github.com/twlfo/sysmanager/internal/backend/service"
-	"github.com/twlfo/sysmanager/libsyscore/auth"
-	"github.com/twlfo/sysmanager/libsyscore/transaction"
+	cfgbackend "codeberg.org/flmp/sysmanager/internal/backend/config"
+	svcbackend "codeberg.org/flmp/sysmanager/internal/backend/service"
+	"codeberg.org/flmp/sysmanager/libsyscore/auth"
+	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
 )
 
 func newTestDaemon(t *testing.T) *Daemon {
