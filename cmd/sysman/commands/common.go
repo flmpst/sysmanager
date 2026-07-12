@@ -51,6 +51,7 @@ func RunMultiTx(obj dbus.BusObject, actions []actionDef, title string) {
 	pretty := PrettyJSON(preview)
 
 	if !hasChanges(pretty) {
+		cancelTx(obj, txID)
 		if len(actions) == 1 && actions[0].Type == "install" {
 			fmt.Printf("  package %s is already installed\n", actions[0].Target)
 		} else {
@@ -62,6 +63,7 @@ func RunMultiTx(obj dbus.BusObject, actions []actionDef, title string) {
 	fmt.Println(pretty)
 
 	if !Confirm("Continue?") {
+		cancelTx(obj, txID)
 		fmt.Println("cancelled")
 		os.Exit(0)
 	}
@@ -72,6 +74,10 @@ func RunMultiTx(obj dbus.BusObject, actions []actionDef, title string) {
 	}
 
 	fmt.Println("done")
+}
+
+func cancelTx(obj dbus.BusObject, txID string) {
+	obj.Call(Iface+".CancelTransaction", 0, txID).Store()
 }
 
 func hasChanges(pretty string) bool {

@@ -162,6 +162,22 @@ func (d *Daemon) SearchPackages(query string) (string, *dbus.Error) {
 	return string(b), nil
 }
 
+func (d *Daemon) CancelTransaction(txID string) *dbus.Error {
+	if err := d.checkAuth("CancelTransaction", ""); err != nil {
+		return err
+	}
+	tx, txErr := d.manager.Get(txID)
+	if txErr != nil {
+		return dbus.MakeFailedError(fmt.Errorf("get tx: %w", txErr))
+	}
+	if txErr := d.manager.Cancel(tx); txErr != nil {
+		return dbus.MakeFailedError(fmt.Errorf("cancel: %w", txErr))
+	}
+	log.Info("transaction cancelled", "id", txID)
+	d.logEvent(txID, "TransactionCancelled", "")
+	return nil
+}
+
 func (d *Daemon) SuggestPackage(name string) (string, bool, *dbus.Error) {
 	if err := d.checkAuth("SuggestPackage", name); err != nil {
 		return "", false, err

@@ -34,6 +34,7 @@ const (
 	StatusPending    TxStatus = "pending"
 	StatusCommitted  TxStatus = "committed"
 	StatusRolledBack TxStatus = "rolled_back"
+	StatusCancelled  TxStatus = "cancelled"
 	StatusFailed     TxStatus = "failed"
 )
 
@@ -183,6 +184,16 @@ func (m *Manager) Rollback(tx *Transaction) error {
 
 	tx.StateAfter = current
 	tx.Status = StatusRolledBack
+	return m.journal.Save(tx)
+}
+
+func (m *Manager) Cancel(tx *Transaction) error {
+	if tx.Status != StatusPending {
+		return errors.New("transaction is not pending")
+	}
+	tx.Status = StatusCancelled
+	now := time.Now()
+	tx.CommittedAt = &now
 	return m.journal.Save(tx)
 }
 
