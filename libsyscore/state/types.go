@@ -49,10 +49,24 @@ type HardwareDevice struct {
 	Vendor string `json:"vendor,omitempty"`
 }
 
+type CPUInfo struct {
+	Model    string `json:"model,omitempty"`
+	Cores    int    `json:"cores,omitempty"`
+	Threads  int    `json:"threads,omitempty"`
+	MaxMHz   string `json:"max_mhz,omitempty"`
+}
+
+type MemoryInfo struct {
+	TotalKB  int64 `json:"total_kb,omitempty"`
+	AvailKB  int64 `json:"avail_kb,omitempty"`
+}
+
 type HardwareState struct {
 	GPU     []HardwareDevice `json:"gpu,omitempty"`
 	Network []HardwareDevice `json:"network,omitempty"`
 	Audio   []HardwareDevice `json:"audio,omitempty"`
+	CPU     *CPUInfo         `json:"cpu,omitempty"`
+	Memory  *MemoryInfo      `json:"memory,omitempty"`
 }
 
 type SystemState struct {

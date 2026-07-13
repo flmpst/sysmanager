@@ -316,6 +316,41 @@ func (d *Daemon) ListInstalledPackages() (string, *dbus.Error) {
 	return string(b), nil
 }
 
+func (d *Daemon) SystemStatus() (string, *dbus.Error) {
+	if err := d.checkAuth("SystemStatus", ""); err != nil {
+		return "", err
+	}
+	hw, err := d.hwBackend.Detect()
+	if err != nil {
+		hw = &state.HardwareState{}
+	}
+	// merge with committed state hardware
+	txState := d.manager.LastState()
+	if txState != nil {
+		hw2 := txState.Hardware
+		if len(hw2.GPU) > 0 {
+			hw.GPU = hw2.GPU
+		}
+		if len(hw2.Network) > 0 {
+			hw.Network = hw2.Network
+		}
+		if len(hw2.Audio) > 0 {
+			hw.Audio = hw2.Audio
+		}
+		if hw2.CPU != nil {
+			hw.CPU = hw2.CPU
+		}
+		if hw2.Memory != nil {
+			hw.Memory = hw2.Memory
+		}
+	}
+	b, jErr := json.MarshalIndent(hw, "", "  ")
+	if jErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	return string(b), nil
+}
+
 func (d *Daemon) History() (string, *dbus.Error) {
 	if err := d.checkAuth("History", ""); err != nil {
 		return "", err

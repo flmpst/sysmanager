@@ -80,10 +80,11 @@ If no to all three, it's not the current priority.
 - `cmd/sysman/commands/config_cmd.go`: `handleConfigGet`, `handleFileReplace/Append/RemoveLine`
 - `cmd/sysman/commands/transaction_cmd.go`: `txBegin/Add/Preview/Commit/Rollback/History`, `FormatHistory`, `handleTopRollback`
 - `cmd/sysman/commands/snapshot_cmd.go`: `handleSnapCreate/List/Rollback/Delete`
+- `cmd/sysman/commands/system_cmd.go`: `handleSystemStatus`
 - `cmd/sysmgr/main.go`: Daemon entry with `--system-bus`, `--simulate`, `--log-level`, `--install`; auto-system-bus when root
 - `cmd/sysmgr/sysmgr.service`: systemd unit template
 - `internal/daemon/daemon.go`: Daemon struct with all backends + snapMgr
-- `internal/daemon/interface.go`: DBus methods — all transaction ops, `ListServices`, `ReadConfig`, `SearchPackages`, `SuggestPackage`, `CreateSnapshot`, `ListSnapshots`, `RollbackSnapshot`, `DeleteSnapshot`, `PackageInfo`, `ListInstalledPackages`
+- `internal/daemon/interface.go`: DBus methods — all transaction ops, `ListServices`, `ReadConfig`, `SearchPackages`, `SuggestPackage`, `CreateSnapshot`, `ListSnapshots`, `RollbackSnapshot`, `DeleteSnapshot`, `PackageInfo`, `ListInstalledPackages`, `SystemStatus`
 - `internal/backend/service/backend.go`: 6 action types, `CanHandle`, `Plan`/`Apply`/`Revert`, `ListServices`
 - `internal/backend/config/backend.go`: `Plan`/`Apply`/`Revert`, `ReadConfig`, `CanHandle`
 - `internal/backend/fmpm/backend.go`: `Plan`/`Apply`/`Revert`, `SuggestPackages`, `SearchPackages`, `PackageInfo`, `CanHandle`
@@ -91,5 +92,6 @@ If no to all three, it's not the current priority.
 - `libsyscore/transaction/transaction.go`: `StatusCancelled`, `Cancel()`, `LastState()`, field-level diff via `handlerFor` routing
 - `libsyscore/state/diff.go`: Field-level diff engine
 - `libsyscore/state/types.go`: `ServiceState` with `Masked` and `Description`
+- `libsyscore/hardware/linux.go`: Linux hardware detection (CPU, memory, GPU, network, audio)
 - `libsyscore/restore/restore.go`: btrfs snapshot manager (Create/List/Rollback/Delete)
 - `docs/cli.md`: CLI command specification

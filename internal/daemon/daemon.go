@@ -10,6 +10,7 @@ import (
 	fmpmbackend "codeberg.org/flmp/sysmanager/internal/backend/fmpm"
 	svcbackend "codeberg.org/flmp/sysmanager/internal/backend/service"
 	"codeberg.org/flmp/sysmanager/libsyscore/auth"
+	"codeberg.org/flmp/sysmanager/libsyscore/hardware"
 	"codeberg.org/flmp/sysmanager/libsyscore/log"
 	"codeberg.org/flmp/sysmanager/libsyscore/restore"
 	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
@@ -39,6 +40,7 @@ type Daemon struct {
 	configBackend *cfgbackend.Backend
 	svcBackend  *svcbackend.Backend
 	snapMgr     *restore.Manager
+	hwBackend   *hardware.LinuxBackend
 }
 
 func New(mode BusMode) (*Daemon, error) {
@@ -88,6 +90,7 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 		snapDir = filepath.Join(os.TempDir(), "sysmanager-snapshots")
 	}
 	snapMgr := restore.NewManager(snapDir, simulate)
+	hwBackend := hardware.New()
 
 	return &Daemon{
 		busMode:       mode,
@@ -100,6 +103,7 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 		configBackend: cfgB,
 		svcBackend:    svcB,
 		snapMgr:       snapMgr,
+		hwBackend:     hwBackend,
 	}, nil
 }
 

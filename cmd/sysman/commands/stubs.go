@@ -14,11 +14,11 @@ func init() {
 		},
 		Command{
 			Name:        "system",
-			Description: "System diagnostics (coming soon)",
+			Description: "System diagnostics",
 			Subcommands: []Command{
-				{Name: "status", Description: "System health overview", Handler: stubHandler("system status")},
-				{Name: "doctor", Description: "Run system diagnostics", Handler: stubHandler("system doctor")},
-				{Name: "repair", Description: "Attempt system repair", Handler: stubHandler("system repair")},
+				{Name: "status", Description: "System hardware overview", Handler: handleSystemStatus},
+				{Name: "doctor", Description: "Run system diagnostics (coming soon)", Handler: stubHandler("system doctor")},
+				{Name: "repair", Description: "Attempt system repair (coming soon)", Handler: stubHandler("system repair")},
 			},
 		},
 		Command{
