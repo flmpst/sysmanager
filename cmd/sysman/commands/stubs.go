@@ -31,7 +31,8 @@ func init() {
 				{Name: "stop", Description: "Stop a service", Handler: runSimple("stop")},
 				{Name: "mask", Description: "Mask a service", Handler: runSimple("mask")},
 				{Name: "unmask", Description: "Unmask a service", Handler: runSimple("unmask")},
-				{Name: "list", Description: "List services", Handler: handleServiceList},
+				{Name: "status", Description: "Show a single service status", Handler: handleServiceStatus},
+			{Name: "list", Description: "List services", Handler: handleServiceList},
 			},
 		},
 	)

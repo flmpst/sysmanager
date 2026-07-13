@@ -68,17 +68,18 @@ var tree = []Command{
 		Description: "Package management utilities",
 		Subcommands: []Command{
 			{Name: "search", Description: "Search packages in repositories", Handler: handlePackageSearch},
-			{Name: "info", Description: "Show package information (coming soon)", Handler: stubHandler("package info")},
-			{Name: "list", Description: "List installed packages (coming soon)", Handler: stubHandler("package list")},
+			{Name: "info", Description: "Show package information", Handler: handlePackageInfo},
+			{Name: "list", Description: "List installed packages", Handler: handlePackageList},
 		},
 	},
 	{
 		Name:        "snapshot",
-		Description: "Snapshot management (stub — library exists, not wired to DBus)",
+		Description: "Snapshot management (btrfs subvolume snapshots)",
 		Subcommands: []Command{
-			{Name: "create", Description: "Create a snapshot", Handler: stubHandler("snapshot create")},
-			{Name: "list", Description: "List snapshots", Handler: stubHandler("snapshot list")},
-			{Name: "restore", Description: "Restore a snapshot", Handler: stubHandler("snapshot restore")},
+			{Name: "create", Description: "Create a snapshot", Handler: handleSnapCreate},
+			{Name: "list", Description: "List snapshots", Handler: handleSnapList},
+			{Name: "rollback", Description: "Rollback to a snapshot", Handler: handleSnapRollback},
+			{Name: "delete", Description: "Delete a snapshot", Handler: handleSnapDelete},
 		},
 	},
 	{
@@ -92,6 +93,11 @@ var tree = []Command{
 			{Name: "rollback", Description: "Rollback a committed transaction", Handler: txRollback},
 			{Name: "history", Description: "Show transaction history", Handler: txHistory},
 		},
+	},
+	{
+		Name:        "rollback",
+		Description: "Rollback a committed transaction",
+		Handler:     handleTopRollback,
 	},
 	{
 		Name:        "history",

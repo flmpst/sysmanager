@@ -6,6 +6,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"codeberg.org/flmp/sysmanager/libsyscore/log"
+	"codeberg.org/flmp/sysmanager/libsyscore/restore"
 	"codeberg.org/flmp/sysmanager/libsyscore/state"
 	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
 )
@@ -215,6 +216,104 @@ func (d *Daemon) SuggestPackage(name string) (string, bool, *dbus.Error) {
 	}
 	log.Debug("suggest package", "input", name, "hits", len(suggestions))
 	return string(b), true, nil
+}
+
+func (d *Daemon) CreateSnapshot(description string) (string, *dbus.Error) {
+	if err := d.checkAuth("CreateSnapshot", ""); err != nil {
+		return "", err
+	}
+	snap, err := d.snapMgr.Create("/", description)
+	if err != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("create snapshot: %w", err))
+	}
+	log.Info("snapshot created", "id", snap.ID, "desc", snap.Description)
+	return snap.ID, nil
+}
+
+func (d *Daemon) ListSnapshots() (string, *dbus.Error) {
+	if err := d.checkAuth("ListSnapshots", ""); err != nil {
+		return "", err
+	}
+	snaps, err := d.snapMgr.List()
+	if err != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("list snapshots: %w", err))
+	}
+	if snaps == nil {
+		snaps = []restore.Snapshot{}
+	}
+	b, jErr := json.MarshalIndent(snaps, "", "  ")
+	if jErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	return string(b), nil
+}
+
+func (d *Daemon) RollbackSnapshot(id string) *dbus.Error {
+	if err := d.checkAuth("RollbackSnapshot", id); err != nil {
+		return err
+	}
+	if err := d.snapMgr.Rollback(id); err != nil {
+		return dbus.MakeFailedError(fmt.Errorf("rollback snapshot: %w", err))
+	}
+	log.Info("snapshot rolled back", "id", id)
+	return nil
+}
+
+func (d *Daemon) DeleteSnapshot(id string) *dbus.Error {
+	if err := d.checkAuth("DeleteSnapshot", id); err != nil {
+		return err
+	}
+	if err := d.snapMgr.Delete(id); err != nil {
+		return dbus.MakeFailedError(fmt.Errorf("delete snapshot: %w", err))
+	}
+	log.Info("snapshot deleted", "id", id)
+	return nil
+}
+
+func (d *Daemon) PackageInfo(name string) (string, *dbus.Error) {
+	if err := d.checkAuth("PackageInfo", name); err != nil {
+		return "", err
+	}
+	info, err := d.fmpmBackend.PackageInfo(name)
+	if err != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("package info: %w", err))
+	}
+	b, jErr := json.MarshalIndent(info, "", "  ")
+	if jErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	return string(b), nil
+}
+
+func (d *Daemon) ListInstalledPackages() (string, *dbus.Error) {
+	if err := d.checkAuth("ListInstalledPackages", ""); err != nil {
+		return "", err
+	}
+	txState := d.manager.LastState()
+	if txState == nil || len(txState.Packages) == 0 {
+		return "[]", nil
+	}
+	// merge versions from fmpm if available
+	type pkgInfo struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+	}
+	installed := make([]pkgInfo, 0, len(txState.Packages))
+	for name, ps := range txState.Packages {
+		info := pkgInfo{Name: name, Version: ps.Version}
+		// try to get real version from fmpm
+		if d.fmpmBackend != nil {
+			if rp, err := d.fmpmBackend.PackageInfo(name); err == nil && rp.Version != "—" {
+				info.Version = rp.Version
+			}
+		}
+		installed = append(installed, info)
+	}
+	b, jErr := json.MarshalIndent(installed, "", "  ")
+	if jErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	return string(b), nil
 }
 
 func (d *Daemon) History() (string, *dbus.Error) {

@@ -48,6 +48,10 @@ func (b *Backend) Name() string {
 	return backendName
 }
 
+func (b *Backend) CanHandle(act transaction.Action) bool {
+	return act.Type == transaction.ActionInstall || act.Type == transaction.ActionRemove
+}
+
 func (b *Backend) Validate(act transaction.Action, current *state.SystemState) error {
 	switch act.Type {
 	case transaction.ActionInstall, transaction.ActionRemove:
@@ -229,6 +233,41 @@ type RepoPkgInfo struct {
 	Architecture string `json:"architecture"`
 	Description string `json:"description"`
 	Repository  string `json:"repository"`
+}
+
+func (b *Backend) PackageInfo(name string) (*RepoPkgInfo, error) {
+	if name == "" {
+		return nil, fmt.Errorf("fmpm: package name is empty")
+	}
+	if b.fmpm != nil {
+		pkgs, err := b.fmpm.DB().SearchPackages(name)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range pkgs {
+			if p.Name == name {
+				return &RepoPkgInfo{
+					Name:         p.Name,
+					Version:      p.Version,
+					Architecture: p.Architecture,
+					Description:  p.Description,
+					Repository:   p.Repository,
+				}, nil
+			}
+		}
+	}
+	// fallback: check commonPackages
+	for _, cn := range commonPackages {
+		if cn == name {
+			return &RepoPkgInfo{
+				Name:        name,
+				Version:     "—",
+				Description: "common package",
+				Repository:  "main",
+			}, nil
+		}
+	}
+	return nil, fmt.Errorf("fmpm: package %s not found", name)
 }
 
 func (b *Backend) SearchPackages(query string) ([]RepoPkgInfo, error) {

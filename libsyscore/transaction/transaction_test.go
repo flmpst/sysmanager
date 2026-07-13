@@ -10,6 +10,12 @@ type mockBackend struct{}
 
 func (m *mockBackend) Name() string { return "mock" }
 
+func (m *mockBackend) CanHandle(act Action) bool {
+	return act.Type == ActionInstall || act.Type == ActionRemove || act.Type == ActionEnable || act.Type == ActionDisable ||
+		act.Type == ActionStart || act.Type == ActionStop || act.Type == ActionMask || act.Type == ActionUnmask ||
+		act.Type == ActionModifyConfig
+}
+
 func (m *mockBackend) Validate(act Action, current *state.SystemState) error {
 	return nil
 }

@@ -60,6 +60,9 @@ func TestDiffChangedVersion(t *testing.T) {
 	if d.Entries[0].Type != DiffChanged {
 		t.Fatalf("expected changed, got %s", d.Entries[0].Type)
 	}
+	if d.Entries[0].Field != "version" {
+		t.Fatalf("expected version field, got %s", d.Entries[0].Field)
+	}
 }
 
 func TestDiffServiceChange(t *testing.T) {
@@ -69,11 +72,17 @@ func TestDiffServiceChange(t *testing.T) {
 	b.Services["sshd"] = ServiceState{Name: "sshd", Enabled: true, Running: true}
 
 	d := a.Diff(b)
-	if len(d.Entries) != 1 {
-		t.Fatalf("expected 1 entry, got %d", len(d.Entries))
+	if len(d.Entries) != 2 {
+		t.Fatalf("expected 2 entries, got %d", len(d.Entries))
 	}
 	if d.Entries[0].Component != "services" {
 		t.Fatalf("expected services component, got %s", d.Entries[0].Component)
+	}
+	if d.Entries[0].Field != "enabled" {
+		t.Fatalf("expected enabled field, got %s", d.Entries[0].Field)
+	}
+	if d.Entries[1].Field != "running" {
+		t.Fatalf("expected running field, got %s", d.Entries[1].Field)
 	}
 }
 

@@ -4,12 +4,37 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/signal"
 	"sort"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/godbus/dbus/v5"
 )
+
+var (
+	currentTx   string
+	currentTxMu sync.Mutex
+	currentObj  dbus.BusObject
+)
+
+func init() {
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, os.Interrupt)
+	go func() {
+		for range c {
+			currentTxMu.Lock()
+			tx := currentTx
+			obj := currentObj
+			currentTxMu.Unlock()
+			if tx != "" && obj != nil {
+				obj.Call(Iface+".CancelTransaction", 0, tx).Store()
+			}
+			os.Exit(130)
+		}
+	}()
+}
 
 const (
 	BusName    = "org.flmp.SysManager"
@@ -33,6 +58,18 @@ func RunMultiTx(obj dbus.BusObject, actions []actionDef, title string) {
 	if err != nil {
 		Fatal("error: %v", err)
 	}
+
+	currentTxMu.Lock()
+	currentTx = txID
+	currentObj = obj
+	currentTxMu.Unlock()
+
+	defer func() {
+		currentTxMu.Lock()
+		currentTx = ""
+		currentObj = nil
+		currentTxMu.Unlock()
+	}()
 
 	for _, a := range actions {
 		err = obj.Call(Iface+".AddActionWithParams", 0, txID, a.Type, a.Target, a.Params).Store()
@@ -263,12 +300,23 @@ type diffEntry struct {
 	Type      string `json:"type"`
 	Component string `json:"component"`
 	Key       string `json:"key"`
+	Field     string `json:"field,omitempty"`
 	Before    any    `json:"before,omitempty"`
 	After     any    `json:"after,omitempty"`
 }
 
 type diffData struct {
 	Entries []diffEntry `json:"entries"`
+}
+
+func boolOnOff(v any) string {
+	if b, ok := v.(bool); ok {
+		if b {
+			return "on"
+		}
+		return "off"
+	}
+	return fmt.Sprintf("%v", v)
 }
 
 func PrettyJSON(raw string) string {
@@ -280,9 +328,22 @@ func PrettyJSON(raw string) string {
 		return "  (no changes)"
 	}
 	var b strings.Builder
+	// group by component/key for cleaner output
+	type header struct{ component, key string }
+	groups := make(map[header][]diffEntry)
+	var order []header
 	for _, e := range d.Entries {
+		h := header{e.Component, e.Key}
+		if _, ok := groups[h]; !ok {
+			order = append(order, h)
+		}
+		groups[h] = append(groups[h], e)
+	}
+	for _, h := range order {
+		entries := groups[h]
+		typ := entries[0].Type
 		icon := " "
-		switch e.Type {
+		switch typ {
 		case "added":
 			icon = "+"
 		case "removed":
@@ -290,34 +351,26 @@ func PrettyJSON(raw string) string {
 		case "changed":
 			icon = "~"
 		}
-		fmt.Fprintf(&b, "  %s %s/%s\n", icon, e.Component, e.Key)
-		if e.Type == "changed" {
-			fmt.Fprintf(&b, "      before: %s\n", formatValue(e.Before))
-			fmt.Fprintf(&b, "      after:  %s\n", formatValue(e.After))
+		fmt.Fprintf(&b, "  %s %s/%s\n", icon, h.component, h.key)
+		for _, e := range entries {
+			switch e.Type {
+			case "changed":
+				fmt.Fprintf(&b, "      %s: %s → %s\n", e.Field, boolOnOff(e.Before), boolOnOff(e.After))
+			case "added":
+				if m, ok := e.After.(map[string]interface{}); ok {
+					keys := make([]string, 0, len(m))
+					for k := range m {
+						keys = append(keys, k)
+					}
+					sort.Strings(keys)
+					for _, k := range keys {
+						fmt.Fprintf(&b, "      %s: %s\n", k, boolOnOff(m[k]))
+					}
+				}
+			}
 		}
 	}
 	return b.String()
-}
-
-func formatValue(v any) string {
-	if v == nil {
-		return "-"
-	}
-	m, ok := v.(map[string]interface{})
-	if !ok {
-		return fmt.Sprintf("%v", v)
-	}
-	// sort keys for deterministic output
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	var parts []string
-	for _, k := range keys {
-		parts = append(parts, fmt.Sprintf("%s=%v", k, m[k]))
-	}
-	return strings.Join(parts, "  ")
 }
 
 func EscapeJSON(s string) string {

@@ -11,6 +11,7 @@ import (
 	svcbackend "codeberg.org/flmp/sysmanager/internal/backend/service"
 	"codeberg.org/flmp/sysmanager/libsyscore/auth"
 	"codeberg.org/flmp/sysmanager/libsyscore/log"
+	"codeberg.org/flmp/sysmanager/libsyscore/restore"
 	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
 )
 
@@ -37,6 +38,7 @@ type Daemon struct {
 	fmpmBackend  *fmpmbackend.Backend
 	configBackend *cfgbackend.Backend
 	svcBackend  *svcbackend.Backend
+	snapMgr     *restore.Manager
 }
 
 func New(mode BusMode) (*Daemon, error) {
@@ -81,6 +83,12 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 
 	authorizer := &auth.AllowAll{}
 
+	snapDir := "/.snapshots"
+	if simulate {
+		snapDir = filepath.Join(os.TempDir(), "sysmanager-snapshots")
+	}
+	snapMgr := restore.NewManager(snapDir, simulate)
+
 	return &Daemon{
 		busMode:       mode,
 		conn:          conn,
@@ -91,6 +99,7 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 		fmpmBackend:   fmpmB,
 		configBackend: cfgB,
 		svcBackend:    svcB,
+		snapMgr:       snapMgr,
 	}, nil
 }
 

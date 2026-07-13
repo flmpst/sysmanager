@@ -15,7 +15,16 @@ Core philosophy: **Every system change is understandable, reversible, and recove
 
 ```bash
 go build -o sysmgr ./cmd/sysmgr
-go run ./cmd/sysmgr
+go build -o sysman ./cmd/sysman
+
+# Run daemon (session bus)
+./sysmgr
+
+# Install as systemd service (root)
+sudo ./sysmgr --install
+
+# Run in simulation mode (no real system calls)
+./sysmgr --simulate
 ```
 
 ## Test
@@ -59,3 +68,28 @@ When considering a new feature, ask:
 > Does it make the system more **understandable**, more **reversible**, or more **recoverable**?
 
 If no to all three, it's not the current priority.
+
+## Relevant Files
+
+- `cmd/sysman/main.go`: CLI entry with session→system bus auto-fallback
+- `cmd/sysman/commands/common.go`: `RunTx`/`RunMultiTx`, `PrettyJSON`, `Confirm`, `Fatal`, suggestion logic, SIGINT cancellation
+- `cmd/sysman/commands/registry.go`: Command tree — `install`, `remove`, `enable`, `disable`, `config`, `package`, `snapshot`, `service`, `transaction`, `history`, `rollback`
+- `cmd/sysman/commands/stubs.go`: `service {enable,disable,start,stop,mask,unmask,status,list}`
+- `cmd/sysman/commands/service_cmd.go`: `handleServiceList`, `handleServiceStatus`
+- `cmd/sysman/commands/package_cmd.go`: `handlePackageSearch`, `handlePackageInfo`, `handlePackageList`
+- `cmd/sysman/commands/config_cmd.go`: `handleConfigGet`, `handleFileReplace/Append/RemoveLine`
+- `cmd/sysman/commands/transaction_cmd.go`: `txBegin/Add/Preview/Commit/Rollback/History`, `FormatHistory`, `handleTopRollback`
+- `cmd/sysman/commands/snapshot_cmd.go`: `handleSnapCreate/List/Rollback/Delete`
+- `cmd/sysmgr/main.go`: Daemon entry with `--system-bus`, `--simulate`, `--log-level`, `--install`; auto-system-bus when root
+- `cmd/sysmgr/sysmgr.service`: systemd unit template
+- `internal/daemon/daemon.go`: Daemon struct with all backends + snapMgr
+- `internal/daemon/interface.go`: DBus methods — all transaction ops, `ListServices`, `ReadConfig`, `SearchPackages`, `SuggestPackage`, `CreateSnapshot`, `ListSnapshots`, `RollbackSnapshot`, `DeleteSnapshot`, `PackageInfo`, `ListInstalledPackages`
+- `internal/backend/service/backend.go`: 6 action types, `CanHandle`, `Plan`/`Apply`/`Revert`, `ListServices`
+- `internal/backend/config/backend.go`: `Plan`/`Apply`/`Revert`, `ReadConfig`, `CanHandle`
+- `internal/backend/fmpm/backend.go`: `Plan`/`Apply`/`Revert`, `SuggestPackages`, `SearchPackages`, `PackageInfo`, `CanHandle`
+- `libsyscore/transaction/backend.go`: Backend interface with `CanHandle`, `handlerFor`
+- `libsyscore/transaction/transaction.go`: `StatusCancelled`, `Cancel()`, `LastState()`, field-level diff via `handlerFor` routing
+- `libsyscore/state/diff.go`: Field-level diff engine
+- `libsyscore/state/types.go`: `ServiceState` with `Masked` and `Description`
+- `libsyscore/restore/restore.go`: btrfs snapshot manager (Create/List/Rollback/Delete)
+- `docs/cli.md`: CLI command specification

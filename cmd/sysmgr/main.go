@@ -4,18 +4,77 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 
 	"codeberg.org/flmp/sysmanager/internal/daemon"
 	"codeberg.org/flmp/sysmanager/libsyscore/log"
 )
 
+const serviceUnit = `[Unit]
+Description=sysmanager daemon — transactional system management
+Documentation=https://codeberg.org/flmp/sysmanager
+After=network.target dbus.service
+Wants=network.target dbus.service
+
+[Service]
+Type=dbus
+BusName=org.flmp.SysManager
+ExecStart=%s --system-bus
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+StandardOutput=journal
+StandardError=journal
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_NET_ADMIN CAP_DAC_OVERRIDE
+AmbientCapabilities=CAP_SYS_ADMIN CAP_NET_ADMIN CAP_DAC_OVERRIDE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/sysmanager /etc
+
+[Install]
+WantedBy=multi-user.target
+`
+
 func main() {
 	systemBus := flag.Bool("system-bus", false, "Connect to system bus instead of session bus")
 	simulate := flag.Bool("simulate", false, "Enable simulation mode for all backends (for testing)")
 	logLevel := flag.String("log-level", "info", "Log level: error, warn, info, debug, trace")
+	install := flag.Bool("install", false, "Install sysmgr as a systemd service")
 	flag.Parse()
+
+	if *install {
+		binPath, err := os.Executable()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "sysmgr --install: %v\n", err)
+			os.Exit(1)
+		}
+		binPath, _ = filepath.Abs(binPath)
+
+		unit := fmt.Sprintf(serviceUnit, binPath)
+		unitPath := "/etc/systemd/system/sysmgr.service"
+
+		if err := os.WriteFile(unitPath, []byte(unit), 0644); err != nil {
+			fmt.Fprintf(os.Stderr, "sysmgr --install: %v\n", err)
+			os.Exit(1)
+		}
+
+		for _, cmd := range [][]string{
+			{"systemctl", "daemon-reload"},
+			{"systemctl", "enable", "--now", "sysmgr"},
+		} {
+			if out, err := exec.Command(cmd[0], cmd[1:]...).CombinedOutput(); err != nil {
+				fmt.Fprintf(os.Stderr, "sysmgr --install: %s: %s\n", strings.Join(cmd, " "), strings.TrimSpace(string(out)))
+				os.Exit(1)
+			}
+		}
+
+		fmt.Println("sysmgr installed and started")
+		return
+	}
 
 	log.Init(log.LevelFromName(*logLevel))
 

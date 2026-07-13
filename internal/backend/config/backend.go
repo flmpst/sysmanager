@@ -46,6 +46,10 @@ func (b *Backend) Name() string {
 	return backendName
 }
 
+func (b *Backend) CanHandle(act transaction.Action) bool {
+	return act.Type == transaction.ActionModifyConfig
+}
+
 func (b *Backend) Validate(act transaction.Action, current *state.SystemState) error {
 	if act.Type != transaction.ActionModifyConfig {
 		return fmt.Errorf("config: unsupported action type %s", act.Type)

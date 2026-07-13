@@ -31,6 +31,16 @@ func (b *Backend) Name() string {
 	return backendName
 }
 
+func (b *Backend) CanHandle(act transaction.Action) bool {
+	switch act.Type {
+	case transaction.ActionEnable, transaction.ActionDisable,
+		transaction.ActionStart, transaction.ActionStop,
+		transaction.ActionMask, transaction.ActionUnmask:
+		return true
+	}
+	return false
+}
+
 func (b *Backend) Validate(act transaction.Action, current *state.SystemState) error {
 	switch act.Type {
 	case transaction.ActionEnable, transaction.ActionDisable,

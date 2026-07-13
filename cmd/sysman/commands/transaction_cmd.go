@@ -83,6 +83,10 @@ func txRollback(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	fmt.Println("ok")
 }
 
+func handleTopRollback(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	txRollback(conn, obj, args)
+}
+
 func txHistory(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	raw := len(args) > 0 && args[0] == "--json"
 

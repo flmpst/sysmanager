@@ -1,0 +1,23 @@
+[Unit]
+Description=sysmanager daemon — transactional system management
+Documentation=https://codeberg.org/flmp/sysmanager
+After=network.target dbus.service
+Wants=network.target dbus.service
+
+[Service]
+Type=dbus
+BusName=org.flmp.SysManager
+ExecStart=/usr/bin/sysmgr --system-bus
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=30
+StandardOutput=journal
+StandardError=journal
+CapabilityBoundingSet=CAP_SYS_ADMIN CAP_NET_ADMIN CAP_DAC_OVERRIDE
+AmbientCapabilities=CAP_SYS_ADMIN CAP_NET_ADMIN CAP_DAC_OVERRIDE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/sysmanager /etc
+
+[Install]
+WantedBy=multi-user.target

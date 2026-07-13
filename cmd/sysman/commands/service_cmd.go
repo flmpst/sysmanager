@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -49,4 +50,39 @@ func handleServiceList(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 		fmt.Fprintf(os.Stdout, "  %s %-30s %-10s %s\n", status, s.Name, enabled, desc)
 	}
 	fmt.Fprintf(os.Stderr, "\n  %d services\n", len(services))
+}
+
+func handleServiceStatus(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	if len(args) < 1 {
+		Fatal("usage: sysman service status <name>")
+	}
+	name := args[0]
+
+	var raw string
+	err := obj.Call(Iface+".ListServices", 0).Store(&raw)
+	if err != nil {
+		Fatal("error: %v", err)
+	}
+	var services []svcEntry
+	if err := json.Unmarshal([]byte(raw), &services); err != nil {
+		Fatal("error: %v", err)
+	}
+	for _, s := range services {
+		if s.Name != name {
+			continue
+		}
+		fmt.Printf("  %s\n", s.Name)
+		fmt.Printf("    enabled: %s\n", boolOnOff(s.Enabled))
+		fmt.Printf("    running: %s\n", boolOnOff(s.Running))
+		if s.Masked {
+			fmt.Printf("    masked: on\n")
+		}
+		desc := strings.TrimSpace(s.Description)
+		if desc != "" {
+			fmt.Printf("    description: %s\n", desc)
+		}
+		return
+	}
+	fmt.Fprintf(os.Stderr, "service %q not found\n", name)
+	os.Exit(1)
 }
