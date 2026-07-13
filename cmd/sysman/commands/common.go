@@ -72,7 +72,7 @@ func RunMultiTx(obj dbus.BusObject, actions []actionDef, title string) {
 	}()
 
 	for _, a := range actions {
-		err = obj.Call(Iface+".AddActionWithParams", 0, txID, a.Type, a.Target, a.Params).Store()
+		err = obj.Call(Iface+".AddAction", 0, txID, a.Type, a.Target, a.Params).Store()
 		if err != nil {
 			Fatal("error: %v", err)
 		}

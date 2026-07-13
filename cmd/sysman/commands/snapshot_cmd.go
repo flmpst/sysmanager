@@ -48,6 +48,18 @@ func handleSnapList(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	}
 }
 
+func handleSnapInfo(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	if len(args) < 1 {
+		Fatal("usage: sysman snapshot info <id>")
+	}
+	var raw string
+	err := dbusCall(obj, "GetSnapshotInfo", args[0]).Store(&raw)
+	if err != nil {
+		Fatal("error: %v", err)
+	}
+	fmt.Println(raw)
+}
+
 func handleSnapRollback(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	if len(args) < 1 {
 		Fatal("usage: sysman snapshot rollback <id>")

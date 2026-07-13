@@ -42,7 +42,7 @@ func txAdd(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	if len(args) >= 4 {
 		paramsJSON = args[3]
 	}
-	err := dbusCall(obj, "AddActionWithParams", args[0], args[1], args[2], paramsJSON).Store()
+	err := dbusCall(obj, "AddAction", args[0], args[1], args[2], paramsJSON).Store()
 	if err != nil {
 		Fatal("error: %v", err)
 	}
@@ -65,11 +65,22 @@ func txCommit(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	if len(args) < 1 {
 		Fatal("usage: sysman transaction commit <tx_id>")
 	}
-	err := dbusCall(obj, "Commit", args[0]).Store()
+	var result string
+	err := dbusCall(obj, "Commit", args[0]).Store(&result)
 	if err != nil {
 		Fatal("error: %v", err)
 	}
-	fmt.Println("ok")
+	type cr struct {
+		Success    bool   `json:"success"`
+		TxID       string `json:"transaction_id"`
+		DurationMs int64  `json:"duration_ms"`
+	}
+	var r cr
+	if err := json.Unmarshal([]byte(result), &r); err == nil && r.Success {
+		fmt.Printf("committed in %dms\n", r.DurationMs)
+	} else {
+		fmt.Println(result)
+	}
 }
 
 func txRollback(conn *dbus.Conn, obj dbus.BusObject, args []string) {
@@ -85,6 +96,18 @@ func txRollback(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 
 func handleTopRollback(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	txRollback(conn, obj, args)
+}
+
+func txShow(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	if len(args) < 1 {
+		Fatal("usage: sysman transaction show <tx_id>")
+	}
+	var result string
+	err := dbusCall(obj, "GetTransaction", args[0]).Store(&result)
+	if err != nil {
+		Fatal("error: %v", err)
+	}
+	fmt.Println(result)
 }
 
 func txHistory(conn *dbus.Conn, obj dbus.BusObject, args []string) {

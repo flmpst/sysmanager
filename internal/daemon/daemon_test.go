@@ -68,7 +68,7 @@ func TestDaemonAddAction(t *testing.T) {
 	d := newTestDaemon(t)
 	txID, _ := d.BeginTransaction()
 
-	err := d.AddActionWithParams(txID, "enable", "sshd", "{}")
+	err := d.AddAction(txID, "enable", "sshd", "{}")
 	if err != nil {
 		t.Fatalf("AddAction: %v", err)
 	}
@@ -83,9 +83,9 @@ func TestDaemonAddActionWithParams(t *testing.T) {
 	d := newTestDaemon(t)
 	txID, _ := d.BeginTransaction()
 
-	err := d.AddActionWithParams(txID, "modify_config", "/etc/hostname", `{"content":"myhost"}`)
+	err := d.AddAction(txID, "modify_config", "/etc/hostname", `{"content":"myhost"}`)
 	if err != nil {
-		t.Fatalf("AddActionWithParams: %v", err)
+		t.Fatalf("AddAction: %v", err)
 	}
 
 	tx, _ := d.manager.Get(txID)
@@ -100,7 +100,7 @@ func TestDaemonAddActionWithParams(t *testing.T) {
 func TestDaemonPreview(t *testing.T) {
 	d := newTestDaemon(t)
 	txID, _ := d.BeginTransaction()
-	d.AddActionWithParams(txID, "modify_config", "/etc/hostname", `{"content":"myhost"}`)
+	d.AddAction(txID, "modify_config", "/etc/hostname", `{"content":"myhost"}`)
 
 	result, err := d.Preview(txID)
 	if err != nil {
@@ -121,9 +121,9 @@ func TestDaemonPreview(t *testing.T) {
 func TestDaemonCommit(t *testing.T) {
 	d := newTestDaemon(t)
 	txID, _ := d.BeginTransaction()
-	d.AddAction(txID, "enable", "sshd")
+	d.AddAction(txID, "enable", "sshd", "{}")
 
-	err := d.Commit(txID)
+	_, err := d.Commit(txID)
 	if err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
@@ -137,8 +137,8 @@ func TestDaemonCommit(t *testing.T) {
 func TestDaemonRollback(t *testing.T) {
 	d := newTestDaemon(t)
 	txID, _ := d.BeginTransaction()
-	d.AddActionWithParams(txID, "modify_config", "/etc/test.conf", `{"content":"v2"}`)
-	d.Commit(txID)
+	d.AddAction(txID, "modify_config", "/etc/test.conf", `{"content":"v2"}`)
+	_, _ = d.Commit(txID)
 
 	err := d.Rollback(txID)
 	if err != nil {
@@ -154,7 +154,7 @@ func TestDaemonRollback(t *testing.T) {
 func TestDaemonHistory(t *testing.T) {
 	d := newTestDaemon(t)
 	txID, _ := d.BeginTransaction()
-	d.AddAction(txID, "enable", "sshd")
+	d.AddAction(txID, "enable", "sshd", "{}")
 	d.Commit(txID)
 
 	result, err := d.History()
@@ -179,10 +179,10 @@ func TestDaemonFullFlow(t *testing.T) {
 		t.Fatalf("begin: %v", err)
 	}
 
-	if err := d.AddActionWithParams(txID, "modify_config", "/etc/hostname", `{"content":"testhost"}`); err != nil {
+	if err := d.AddAction(txID, "modify_config", "/etc/hostname", `{"content":"testhost"}`); err != nil {
 		t.Fatalf("add config: %v", err)
 	}
-	if err := d.AddAction(txID, "enable", "sshd"); err != nil {
+	if err := d.AddAction(txID, "enable", "sshd", "{}"); err != nil {
 		t.Fatalf("add service: %v", err)
 	}
 
@@ -194,7 +194,7 @@ func TestDaemonFullFlow(t *testing.T) {
 		t.Fatal("expected non-empty preview")
 	}
 
-	if err := d.Commit(txID); err != nil {
+	if _, err := d.Commit(txID); err != nil {
 		t.Fatalf("commit: %v", err)
 	}
 
@@ -227,10 +227,10 @@ func TestDaemonFullFlow(t *testing.T) {
 func TestDaemonAddActionNonPendingFails(t *testing.T) {
 	d := newTestDaemon(t)
 	txID, _ := d.BeginTransaction()
-	d.AddAction(txID, "enable", "sshd")
+	d.AddAction(txID, "enable", "sshd", "{}")
 	d.Commit(txID)
 
-	err := d.AddAction(txID, "enable", "ftp")
+	err := d.AddAction(txID, "enable", "ftp", "{}")
 	if err == nil {
 		t.Fatal("expected error adding action to committed transaction")
 	}
@@ -240,12 +240,12 @@ func TestDaemonCommitNonPendingFails(t *testing.T) {
 	d := newTestDaemon(t)
 	txID, _ := d.BeginTransaction()
 
-	err := d.Commit(txID)
+	_, err := d.Commit(txID)
 	if err != nil {
 		t.Fatalf("first commit: %v", err)
 	}
 
-	err = d.Commit(txID)
+	_, err = d.Commit(txID)
 	if err == nil {
 		t.Fatal("expected error committing already committed transaction")
 	}
@@ -280,8 +280,8 @@ func TestDaemonEnvironmentVariables(t *testing.T) {
 
 	d := newTestDaemon(t)
 	txID, _ := d.BeginTransaction()
-	err := d.AddActionWithParams(txID, "modify_config", "/etc/test.conf", `{"content":"data"}`)
+	err := d.AddAction(txID, "modify_config", "/etc/test.conf", `{"content":"data"}`)
 	if err != nil {
-		t.Fatalf("AddActionWithParams: %v", err)
+		t.Fatalf("AddAction: %v", err)
 	}
 }

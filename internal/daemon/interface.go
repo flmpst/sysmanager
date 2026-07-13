@@ -3,6 +3,7 @@ package daemon
 import (
 	"encoding/json"
 	"fmt"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 	"codeberg.org/flmp/sysmanager/libsyscore/log"
@@ -10,6 +11,12 @@ import (
 	"codeberg.org/flmp/sysmanager/libsyscore/state"
 	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
 )
+
+type commitResult struct {
+	Success    bool   `json:"success"`
+	TxID       string `json:"transaction_id"`
+	DurationMs int64  `json:"duration_ms"`
+}
 
 func (d *Daemon) BeginTransaction() (string, *dbus.Error) {
 	if err := d.checkAuth("BeginTransaction", ""); err != nil {
@@ -24,11 +31,7 @@ func (d *Daemon) BeginTransaction() (string, *dbus.Error) {
 	return tx.ID, nil
 }
 
-func (d *Daemon) AddAction(txID, actionType, target string) *dbus.Error {
-	return d.AddActionWithParams(txID, actionType, target, "{}")
-}
-
-func (d *Daemon) AddActionWithParams(txID, actionType, target, paramsJSON string) *dbus.Error {
+func (d *Daemon) AddAction(txID, actionType, target, paramsJSON string) *dbus.Error {
 	if err := d.checkAuth("AddAction", target); err != nil {
 		return err
 	}
@@ -73,24 +76,35 @@ func (d *Daemon) Preview(txID string) (string, *dbus.Error) {
 	return diff.JSON(), nil
 }
 
-func (d *Daemon) Commit(txID string) *dbus.Error {
+func (d *Daemon) Commit(txID string) (string, *dbus.Error) {
 	if err := d.checkAuth("Commit", ""); err != nil {
-		return err
+		return "", err
 	}
 	tx, txErr := d.manager.Get(txID)
 	if txErr != nil {
-		return dbus.MakeFailedError(fmt.Errorf("get tx: %w", txErr))
+		return "", dbus.MakeFailedError(fmt.Errorf("get tx: %w", txErr))
 	}
 	log.Info("commit started", "tx_id", txID)
 	d.logEvent(txID, "CommitStarted", "")
+	start := time.Now()
 	if txErr := d.manager.Commit(tx); txErr != nil {
 		log.Warn("commit failed", "tx_id", txID, "err", txErr)
 		d.logEvent(txID, "CommitFailed", fmt.Sprintf(`{"error":"%s"}`, txErr.Error()))
-		return dbus.MakeFailedError(fmt.Errorf("commit: %w", txErr))
+		return "", dbus.MakeFailedError(fmt.Errorf("commit: %w", txErr))
 	}
-	log.Info("commit finished", "tx_id", txID, "result", "success")
-	d.logEvent(txID, "CommitFinished", `{"result":"success"}`)
-	return nil
+	duration := time.Since(start).Milliseconds()
+	res := commitResult{
+		Success:   true,
+		TxID:      txID,
+		DurationMs: duration,
+	}
+	b, jErr := json.MarshalIndent(res, "", "  ")
+	if jErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	log.Info("commit finished", "tx_id", txID, "duration_ms", duration)
+	d.logEvent(txID, "CommitFinished", string(b))
+	return string(b), nil
 }
 
 func (d *Daemon) Rollback(txID string) *dbus.Error {
@@ -349,6 +363,42 @@ func (d *Daemon) SystemStatus() (string, *dbus.Error) {
 		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
 	}
 	return string(b), nil
+}
+
+func (d *Daemon) GetTransaction(txID string) (string, *dbus.Error) {
+	if err := d.checkAuth("GetTransaction", txID); err != nil {
+		return "", err
+	}
+	tx, txErr := d.manager.Get(txID)
+	if txErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("get tx: %w", txErr))
+	}
+	b, jErr := json.MarshalIndent(tx, "", "  ")
+	if jErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	return string(b), nil
+}
+
+func (d *Daemon) GetSnapshotInfo(id string) (string, *dbus.Error) {
+	// delegate to ListSnapshots and filter — restore.Manager has no GetSnapshot by ID
+	if err := d.checkAuth("GetSnapshotInfo", id); err != nil {
+		return "", err
+	}
+	snaps, err := d.snapMgr.List()
+	if err != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("list snapshots: %w", err))
+	}
+	for _, s := range snaps {
+		if s.ID == id {
+			b, jErr := json.MarshalIndent(s, "", "  ")
+			if jErr != nil {
+				return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+			}
+			return string(b), nil
+		}
+	}
+	return "", dbus.MakeFailedError(fmt.Errorf("snapshot %s not found", id))
 }
 
 func (d *Daemon) History() (string, *dbus.Error) {

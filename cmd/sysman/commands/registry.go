@@ -78,6 +78,7 @@ var tree = []Command{
 		Subcommands: []Command{
 			{Name: "create", Description: "Create a snapshot", Handler: handleSnapCreate},
 			{Name: "list", Description: "List snapshots", Handler: handleSnapList},
+			{Name: "info", Description: "Show snapshot details", Handler: handleSnapInfo},
 			{Name: "rollback", Description: "Rollback to a snapshot", Handler: handleSnapRollback},
 			{Name: "delete", Description: "Delete a snapshot", Handler: handleSnapDelete},
 		},
@@ -91,6 +92,7 @@ var tree = []Command{
 			{Name: "preview", Description: "Preview transaction changes", Handler: txPreview},
 			{Name: "commit", Description: "Commit a pending transaction", Handler: txCommit},
 			{Name: "rollback", Description: "Rollback a committed transaction", Handler: txRollback},
+			{Name: "show", Description: "Show transaction details", Handler: txShow},
 			{Name: "history", Description: "Show transaction history", Handler: txHistory},
 		},
 	},
