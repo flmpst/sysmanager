@@ -41,6 +41,11 @@ var tree = []Command{
 				Handler:     handleConfigGet,
 			},
 			{
+				Name:        "set",
+				Description: "Replace entire file content (alias for 'config file replace')",
+				Handler:     handleConfigSet,
+			},
+			{
 				Name:        "file",
 				Description: "Low-level file operations",
 				Subcommands: []Command{

@@ -117,13 +117,6 @@ Show help.
 
 ---
 
-## Future Commands (not yet implemented)
-
-| Command | Status |
-|---------|--------|
-| `sysman config get/show/unset` | Coming soon |
-| `sysman config set` | Replaced by `config file replace` |
-
 ---
 
 ## Backend Coverage

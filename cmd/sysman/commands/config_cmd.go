@@ -40,6 +40,11 @@ func handleFileRemoveLine(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 		fmt.Sprintf("Will remove lines matching %q from: %s", content, path))
 }
 
+func handleConfigSet(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	fmt.Fprintln(os.Stderr, "  note: 'config set' is an alias for 'config file replace'")
+	handleFileReplace(conn, obj, args)
+}
+
 func handleConfigGet(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	if len(args) < 1 {
 		Fatal("usage: sysman config get <path>")
