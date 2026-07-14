@@ -131,7 +131,11 @@ func (d *Daemon) ListServices() (string, *dbus.Error) {
 	if err := d.checkAuth("ListServices", ""); err != nil {
 		return "", err
 	}
-	services, err := d.svcBackend.ListServices()
+	svcB := d.svcBackendFor()
+	if svcB == nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("service backend not available"))
+	}
+	services, err := svcB.ListServices()
 	if err != nil {
 		return "", dbus.MakeFailedError(fmt.Errorf("list services: %w", err))
 	}
@@ -167,7 +171,11 @@ func (d *Daemon) ReadConfig(path string) (string, *dbus.Error) {
 	if err := d.checkAuth("ReadConfig", path); err != nil {
 		return "", err
 	}
-	content, err := d.configBackend.ReadConfig(path)
+	cfgB := d.configBackendFor()
+	if cfgB == nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("config backend not available"))
+	}
+	content, err := cfgB.ReadConfig(path)
 	if err != nil {
 		return "", dbus.MakeFailedError(fmt.Errorf("read config: %w", err))
 	}
@@ -182,7 +190,11 @@ func (d *Daemon) SearchPackages(query string) (string, *dbus.Error) {
 	if query == "" {
 		return "[]", nil
 	}
-	pkgs, err := d.fmpmBackend.SearchPackages(query)
+	fmpmB := d.fmpmBackendFor()
+	if fmpmB == nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("package backend not available"))
+	}
+	pkgs, err := fmpmB.SearchPackages(query)
 	if err != nil {
 		return "", dbus.MakeFailedError(fmt.Errorf("search packages: %w", err))
 	}
@@ -214,12 +226,13 @@ func (d *Daemon) SuggestPackage(name string) (string, bool, *dbus.Error) {
 	if err := d.checkAuth("SuggestPackage", name); err != nil {
 		return "", false, err
 	}
-	suggestions := d.fmpmBackend.SuggestPackages(name)
+	fmpmB := d.fmpmBackendFor()
+	if fmpmB == nil {
+		return "[]", false, dbus.MakeFailedError(fmt.Errorf("package backend not available"))
+	}
+	suggestions := fmpmB.SuggestPackages(name)
 	if suggestions == nil {
-		// nil means exact match or no close matches.
-		// Check: if nothing matched, suggestions is nil and "no match".
-		// We need to distinguish: check exact match here.
-		if d.fmpmBackend.IsKnown(name) {
+		if fmpmB.IsKnown(name) {
 			return "[]", true, nil // exact match — known
 		}
 		return "[]", false, nil // not known, no suggestions
@@ -288,7 +301,11 @@ func (d *Daemon) PackageInfo(name string) (string, *dbus.Error) {
 	if err := d.checkAuth("PackageInfo", name); err != nil {
 		return "", err
 	}
-	info, err := d.fmpmBackend.PackageInfo(name)
+	fmpmB := d.fmpmBackendFor()
+	if fmpmB == nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("package backend not available"))
+	}
+	info, err := fmpmB.PackageInfo(name)
 	if err != nil {
 		return "", dbus.MakeFailedError(fmt.Errorf("package info: %w", err))
 	}
@@ -313,11 +330,11 @@ func (d *Daemon) ListInstalledPackages() (string, *dbus.Error) {
 		Version string `json:"version"`
 	}
 	installed := make([]pkgInfo, 0, len(txState.Packages))
+	fmpmB := d.fmpmBackendFor()
 	for name, ps := range txState.Packages {
 		info := pkgInfo{Name: name, Version: ps.Version}
-		// try to get real version from fmpm
-		if d.fmpmBackend != nil {
-			if rp, err := d.fmpmBackend.PackageInfo(name); err == nil && rp.Version != "—" {
+		if fmpmB != nil {
+			if rp, err := fmpmB.PackageInfo(name); err == nil && rp.Version != "—" {
 				info.Version = rp.Version
 			}
 		}
@@ -429,7 +446,11 @@ func (d *Daemon) RepoList() (string, *dbus.Error) {
 	if err := d.checkAuth("RepoList", ""); err != nil {
 		return "", err
 	}
-	raw, err := d.fmpmBackend.RepoList()
+	fmpmB := d.fmpmBackendFor()
+	if fmpmB == nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("package backend not available"))
+	}
+	raw, err := fmpmB.RepoList()
 	if err != nil {
 		return "", dbus.MakeFailedError(fmt.Errorf("repo list: %w", err))
 	}
@@ -440,7 +461,11 @@ func (d *Daemon) RepoAdd(name, url string, priority int32) *dbus.Error {
 	if err := d.checkAuth("RepoAdd", name); err != nil {
 		return err
 	}
-	if err := d.fmpmBackend.RepoAdd(name, url, int(priority)); err != nil {
+	fmpmB := d.fmpmBackendFor()
+	if fmpmB == nil {
+		return dbus.MakeFailedError(fmt.Errorf("package backend not available"))
+	}
+	if err := fmpmB.RepoAdd(name, url, int(priority)); err != nil {
 		return dbus.MakeFailedError(fmt.Errorf("repo add: %w", err))
 	}
 	log.Info("repo added", "name", name, "url", url, "priority", priority)
@@ -451,7 +476,11 @@ func (d *Daemon) RepoRemove(name string) *dbus.Error {
 	if err := d.checkAuth("RepoRemove", name); err != nil {
 		return err
 	}
-	if err := d.fmpmBackend.RepoRemove(name); err != nil {
+	fmpmB := d.fmpmBackendFor()
+	if fmpmB == nil {
+		return dbus.MakeFailedError(fmt.Errorf("package backend not available"))
+	}
+	if err := fmpmB.RepoRemove(name); err != nil {
 		return dbus.MakeFailedError(fmt.Errorf("repo remove: %w", err))
 	}
 	log.Info("repo removed", "name", name)
@@ -462,7 +491,11 @@ func (d *Daemon) RepoSync() *dbus.Error {
 	if err := d.checkAuth("RepoSync", ""); err != nil {
 		return err
 	}
-	if err := d.fmpmBackend.RepoSync(); err != nil {
+	fmpmB := d.fmpmBackendFor()
+	if fmpmB == nil {
+		return dbus.MakeFailedError(fmt.Errorf("package backend not available"))
+	}
+	if err := fmpmB.RepoSync(); err != nil {
 		return dbus.MakeFailedError(fmt.Errorf("repo sync: %w", err))
 	}
 	log.Info("repos synced")

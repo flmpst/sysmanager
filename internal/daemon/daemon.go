@@ -6,12 +6,14 @@ import (
 	"path/filepath"
 
 	"github.com/godbus/dbus/v5"
-	cfgbackend "codeberg.org/flmp/sysmanager/internal/backend/config"
-	fmpmbackend "codeberg.org/flmp/sysmanager/internal/backend/fmpm"
-	svcbackend "codeberg.org/flmp/sysmanager/internal/backend/service"
+	_ "codeberg.org/flmp/sysmanager/internal/backend/config"   // init() registers module
+	_ "codeberg.org/flmp/sysmanager/internal/backend/fmpm"      // init() registers module
+	_ "codeberg.org/flmp/sysmanager/internal/backend/service"   // init() registers module
 	"codeberg.org/flmp/sysmanager/libsyscore/auth"
+	"codeberg.org/flmp/sysmanager/libsyscore/extension"
 	"codeberg.org/flmp/sysmanager/libsyscore/hardware"
 	"codeberg.org/flmp/sysmanager/libsyscore/log"
+	"codeberg.org/flmp/sysmanager/libsyscore/state"
 	"codeberg.org/flmp/sysmanager/libsyscore/restore"
 	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
 )
@@ -36,11 +38,10 @@ type Daemon struct {
 	journal      *transaction.Journal
 	authorizer   auth.Authorizer
 	simulate     bool
-	fmpmBackend  *fmpmbackend.Backend
-	configBackend *cfgbackend.Backend
-	svcBackend  *svcbackend.Backend
-	snapMgr     *restore.Manager
-	hwBackend   *hardware.LinuxBackend
+	backends     map[string]transaction.Backend
+	snapMgr      *restore.Manager
+	hwBackend    *hardware.LinuxBackend
+	modules      []extension.Module
 }
 
 func New(mode BusMode) (*Daemon, error) {
@@ -75,13 +76,20 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 		return nil, fmt.Errorf("journal: %w", err)
 	}
 
+	backends := make(map[string]transaction.Backend)
+	for _, mod := range extension.GetAll() {
+		b, bErr := mod.NewBackend()
+		if bErr != nil {
+			log.Warn("module backend failed", "module", mod.Metadata().ID, "err", bErr)
+			continue
+		}
+		backends[mod.Metadata().ID] = b
+	}
+
 	mgr := transaction.NewManager(j)
-	cfgB := cfgbackend.New()
-	svcB := svcbackend.New()
-	fmpmB := fmpmbackend.New("/var/lib/fmpm", "/var/cache/fmpm")
-	mgr.RegisterBackend(cfgB)
-	mgr.RegisterBackend(svcB)
-	mgr.RegisterBackend(fmpmB)
+	for _, b := range backends {
+		mgr.RegisterBackend(b)
+	}
 
 	authorizer := &auth.AllowAll{}
 
@@ -93,17 +101,16 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 	hwBackend := hardware.New()
 
 	return &Daemon{
-		busMode:       mode,
-		conn:          conn,
-		manager:       mgr,
-		journal:       j,
-		authorizer:    authorizer,
-		simulate:      simulate,
-		fmpmBackend:   fmpmB,
-		configBackend: cfgB,
-		svcBackend:    svcB,
-		snapMgr:       snapMgr,
-		hwBackend:     hwBackend,
+		busMode:    mode,
+		conn:       conn,
+		manager:    mgr,
+		journal:    j,
+		authorizer: authorizer,
+		simulate:   simulate,
+		backends:   backends,
+		snapMgr:    snapMgr,
+		hwBackend:  hwBackend,
+		modules:    extension.GetAll(),
 	}, nil
 }
 
@@ -181,6 +188,56 @@ func (d *Daemon) checkAuth(method, target string) *dbus.Error {
 	if !result.Allowed {
 		log.Warn("authorization denied", "method", method, "target", target, "reason", result.Reason)
 		return dbus.MakeFailedError(fmt.Errorf("authorization denied: %s", result.Reason))
+	}
+	return nil
+}
+
+// svcBackendFor returns the service backend with concrete type.
+func (d *Daemon) svcBackendFor() interface {
+	ListServices() ([]state.ServiceState, error)
+} {
+	if b, ok := d.backends["service"]; ok {
+		return b.(interface {
+			ListServices() ([]state.ServiceState, error)
+		})
+	}
+	return nil
+}
+
+// configBackendFor returns the config backend with concrete type.
+func (d *Daemon) configBackendFor() interface {
+	ReadConfig(path string) (string, error)
+} {
+	if b, ok := d.backends["config"]; ok {
+		return b.(interface {
+			ReadConfig(path string) (string, error)
+		})
+	}
+	return nil
+}
+
+// fmpmBackendFor returns the fmpm backend with concrete type.
+func (d *Daemon) fmpmBackendFor() interface {
+	SearchPackages(query string) ([]state.PackageState, error)
+	SuggestPackages(name string) []string
+	IsKnown(name string) bool
+	PackageInfo(name string) (state.PackageState, error)
+	RepoList() (string, error)
+	RepoAdd(name, url string, priority int) error
+	RepoRemove(name string) error
+	RepoSync() error
+} {
+	if b, ok := d.backends["package"]; ok {
+		return b.(interface {
+			SearchPackages(query string) ([]state.PackageState, error)
+			SuggestPackages(name string) []string
+			IsKnown(name string) bool
+			PackageInfo(name string) (state.PackageState, error)
+			RepoList() (string, error)
+			RepoAdd(name, url string, priority int) error
+			RepoRemove(name string) error
+			RepoSync() error
+		})
 	}
 	return nil
 }
