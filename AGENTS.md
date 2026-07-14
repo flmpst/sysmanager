@@ -39,6 +39,13 @@ go test ./...
 go vet ./...
 ```
 
+## Committing
+
+- Commit regularly — no need to ask permission
+- Use descriptive commit messages explaining what and why
+- Keep libfmpm.so out of version control (already in .gitignore)
+- Run `go test ./... && go vet ./...` before each commit
+
 ## Code conventions
 
 - Go standard formatting (`gofmt`)
