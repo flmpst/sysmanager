@@ -59,8 +59,34 @@ go vet ./...
 - **GUI never runs as root** — GUI → DBus → sysmanagerd (root)
 - **Daemon has no desktop dependencies** — KCM/CLI are separate consumers of the same DBus API
 - **All system changes are transactions** — use `libsyscore/transaction` with preview + commit + rollback
-- **Backends are pluggable** — fmpm, config, service each implement `transaction.Backend` interface
+- **Backends are pluggable** — each module implements `transaction.Backend` or `LaunchModule` interface
 - **State model is central** — `libsyscore/state` defines the system state; diff/merge/conflict detection lives there
+- **Don't reinvent the wheel** — wrap NetworkManager, KScreen, systemd-logind etc. instead of replacing them
+
+## Module tiers
+
+SysManager modules fall into three tiers:
+
+**Tier 1 — Self-managed (core):** Full transaction support (preview/commit/rollback).
+  - `package` (fmpm), `service` (systemd), `config` (files), `snapshot` (btrfs), `transaction`
+
+**Tier 2 — Wrapped:** SysManager reads/writes via existing DBus APIs. No transaction, but unified entry.
+  - `network` → `org.freedesktop.NetworkManager`
+  - `storage` → `org.freedesktop.UDisks2`
+  - `boot` → `grubby` / `efibootmgr`
+
+**Tier 3 — Pure entry:** Just launches the DE-native tool (KCM, gnome-control-center, etc.).
+  - `display` → `kcmshell6 kcm_kscreen` / `gnome-control-center display`
+  - `user` → `systemsettings kcm_users` / `gnome-control-center user-accounts`
+
+`LaunchModule` is a new action type: the daemon returns which KCM/GNOME module to open; the GUI calls `Open()`, the CLI prints a hint.
+
+## System Overview
+
+A dashboard aggregating:
+  Hostname | Kernel | CPU | Memory | GPU | Bootloader | FS | Network | Updates | Services | Last Snapshot
+
+Each item links to the relevant module. This is the YaST-style landing page.
 
 ## API stability
 
