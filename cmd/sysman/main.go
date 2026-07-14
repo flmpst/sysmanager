@@ -11,10 +11,13 @@ import (
 
 func main() {
 	conn, err := dbus.ConnectSessionBus()
-	if err != nil || conn.Object(commands.BusName, commands.ObjectPath).Call("org.freedesktop.DBus.Introspectable.Introspect", 0).Err != nil {
-		if conn != nil {
-			conn.Close()
-		}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "dbus: %v\n", err)
+		os.Exit(1)
+	}
+	var hasOwner bool
+	if busErr := conn.BusObject().Call("org.freedesktop.DBus.NameHasOwner", 0, commands.BusName).Store(&hasOwner); busErr != nil || !hasOwner {
+		conn.Close()
 		conn, err = dbus.ConnectSystemBus()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "dbus: %v\n", err)

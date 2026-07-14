@@ -121,12 +121,8 @@ Show help.
 
 | Command | Status |
 |---------|--------|
-| `sysman repo list/add/remove/refresh` | Coming soon |
-| `sysman system status/doctor/repair` | Coming soon |
 | `sysman config get/show/unset` | Coming soon |
 | `sysman config set` | Replaced by `config file replace` |
-| `sysman package search/info/list` | Coming soon |
-| `sysman service list` | Coming soon |
 
 ---
 

@@ -7,6 +7,12 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
+type systemCheck struct {
+	name   string
+	status string
+	detail string
+}
+
 type hwEntry struct {
 	GPU            []hwDevice `json:"gpu,omitempty"`
 	Network        []hwDevice `json:"network,omitempty"`
@@ -73,4 +79,88 @@ func handleSystemStatus(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	for _, dev := range hw.Audio {
 		fmt.Printf("  Audio:      %s\n", dev.Model)
 	}
+}
+
+func handleSystemDoctor(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	var checks []systemCheck
+
+	var hwRaw string
+	if err := dbusCall(obj, "SystemStatus").Store(&hwRaw); err != nil {
+		checks = append(checks, systemCheck{name: "daemon", status: "FAIL", detail: err.Error()})
+	} else {
+		var hw hwEntry
+		json.Unmarshal([]byte(hwRaw), &hw)
+		if hw.CPU != nil && hw.Memory != nil {
+			checks = append(checks, systemCheck{name: "hardware detection", status: "OK", detail: fmt.Sprintf("%s, %d cores, %.0f MB RAM", hw.CPU.Model, hw.CPU.Cores, float64(hw.Memory.TotalKB)/1024)})
+		} else {
+			checks = append(checks, systemCheck{name: "hardware detection", status: "WARN", detail: "incomplete hardware info"})
+		}
+	}
+
+	var pkgRaw string
+	if err := dbusCall(obj, "ListInstalledPackages").Store(&pkgRaw); err != nil {
+		checks = append(checks, systemCheck{name: "package state", status: "FAIL", detail: err.Error()})
+	} else {
+		var pkgs []struct{ Name string }
+		json.Unmarshal([]byte(pkgRaw), &pkgs)
+		checks = append(checks, systemCheck{name: "package state", status: "OK", detail: fmt.Sprintf("%d packages installed", len(pkgs))})
+	}
+
+	var svcRaw string
+	if err := dbusCall(obj, "ListServices").Store(&svcRaw); err != nil {
+		checks = append(checks, systemCheck{name: "service state", status: "FAIL", detail: err.Error()})
+	} else {
+		var svcs []struct{ Name string }
+		json.Unmarshal([]byte(svcRaw), &svcs)
+		checks = append(checks, systemCheck{name: "service state", status: "OK", detail: fmt.Sprintf("%d services tracked", len(svcs))})
+	}
+
+	var snapRaw string
+	if err := dbusCall(obj, "ListSnapshots").Store(&snapRaw); err != nil {
+		checks = append(checks, systemCheck{name: "snapshots", status: "FAIL", detail: err.Error()})
+	} else {
+		var snaps []struct{ ID string }
+		json.Unmarshal([]byte(snapRaw), &snaps)
+		checks = append(checks, systemCheck{name: "snapshots", status: "OK", detail: fmt.Sprintf("%d snapshots", len(snaps))})
+	}
+
+	var histRaw string
+	if err := dbusCall(obj, "History").Store(&histRaw); err != nil {
+		checks = append(checks, systemCheck{name: "transaction journal", status: "FAIL", detail: err.Error()})
+	} else {
+		var txs []struct{ ID string }
+		json.Unmarshal([]byte(histRaw), &txs)
+		checks = append(checks, systemCheck{name: "transaction journal", status: "OK", detail: fmt.Sprintf("%d transactions logged", len(txs))})
+	}
+
+	fmt.Println("  System Diagnostics:")
+	allOK := true
+	for _, c := range checks {
+		sym := "✓"
+		if c.status == "FAIL" {
+			sym = "✗"
+			allOK = false
+		} else if c.status == "WARN" {
+			sym = "!"
+		}
+		fmt.Printf("    %s %s", sym, c.name)
+		if c.detail != "" {
+			fmt.Printf(" — %s", c.detail)
+		}
+		fmt.Println()
+	}
+	if allOK {
+		fmt.Println("\n  All checks passed.")
+	}
+}
+
+func handleSystemRepair(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	fmt.Println("  Running system repair...")
+	fmt.Println("    syncing repositories...")
+	if err := dbusCall(obj, "RepoSync").Store(); err != nil {
+		fmt.Printf("    ✗ repo sync: %v\n", err)
+	} else {
+		fmt.Println("    ✓ repos synced")
+	}
+	fmt.Println("  Repair complete.")
 }

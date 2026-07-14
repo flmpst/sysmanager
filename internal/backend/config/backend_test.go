@@ -23,58 +23,70 @@ func TestBackendName(t *testing.T) {
 
 func TestBackendValidateModifyConfig(t *testing.T) {
 	b := newBackend(t)
-	err := b.Validate(transaction.Action{
+	handler, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionModifyConfig,
 		Target: "/etc/hostname",
 		Params: map[string]string{"content": "myhost"},
-	}, nil)
+	})
 	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	if err := handler.Validate(nil); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
 
 func TestBackendValidateEmptyTarget(t *testing.T) {
 	b := newBackend(t)
-	err := b.Validate(transaction.Action{
+	handler, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionModifyConfig,
 		Target: "",
 		Params: map[string]string{"content": "data"},
-	}, nil)
-	if err == nil {
+	})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	if err := handler.Validate(nil); err == nil {
 		t.Fatal("expected error for empty target")
 	}
 }
 
 func TestBackendValidateRelativePath(t *testing.T) {
 	b := newBackend(t)
-	err := b.Validate(transaction.Action{
+	handler, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionModifyConfig,
 		Target: "etc/hostname",
 		Params: map[string]string{"content": "data"},
-	}, nil)
-	if err == nil {
+	})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	if err := handler.Validate(nil); err == nil {
 		t.Fatal("expected error for relative path")
 	}
 }
 
 func TestBackendValidateMissingContent(t *testing.T) {
 	b := newBackend(t)
-	err := b.Validate(transaction.Action{
+	handler, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionModifyConfig,
 		Target: "/etc/hostname",
-	}, nil)
-	if err == nil {
+	})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	if err := handler.Validate(nil); err == nil {
 		t.Fatal("expected error for missing content")
 	}
 }
 
 func TestBackendValidateUnsupportedType(t *testing.T) {
 	b := newBackend(t)
-	err := b.Validate(transaction.Action{
+	_, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionInstall,
 		Target: "/etc/hostname",
 		Params: map[string]string{"content": "data"},
-	}, nil)
+	})
 	if err == nil {
 		t.Fatal("expected error for install action")
 	}
@@ -84,11 +96,15 @@ func TestBackendApplyCreatesState(t *testing.T) {
 	b := newBackend(t)
 	before := state.NewSystemState()
 
-	after, err := b.Apply(before, transaction.Action{
+	handler, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionModifyConfig,
 		Target: "/etc/hostname",
 		Params: map[string]string{"content": "myhost\n"},
 	})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	after, err := handler.Apply(before)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -108,11 +124,15 @@ func TestBackendApplyWithMode(t *testing.T) {
 	b := newBackend(t)
 	before := state.NewSystemState()
 
-	after, err := b.Apply(before, transaction.Action{
+	handler, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionModifyConfig,
 		Target: "/etc/ssh/sshd_config",
 		Params: map[string]string{"content": "Port 2222\n", "mode": "0600"},
 	})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	after, err := handler.Apply(before)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -133,11 +153,15 @@ func TestBackendRevertRestoresPreviousState(t *testing.T) {
 		Content: []byte("original\n"),
 	}
 
-	afterApply, err := b.Apply(before, transaction.Action{
+	handlerApply, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionModifyConfig,
 		Target: "/etc/hostname",
 		Params: map[string]string{"content": "newhost\n"},
 	})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	afterApply, err := handlerApply.Apply(before)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -145,10 +169,14 @@ func TestBackendRevertRestoresPreviousState(t *testing.T) {
 		t.Fatalf("expected newhost, got %q", string(afterApply.Configs["/etc/hostname"].Content))
 	}
 
-	afterRevert, err := b.Revert(afterApply, transaction.Action{
+	handlerRevert, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionModifyConfig,
 		Target: "/etc/hostname",
 	})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	afterRevert, err := handlerRevert.Revert(afterApply)
 	if err != nil {
 		t.Fatalf("Revert: %v", err)
 	}
@@ -167,11 +195,15 @@ func TestBackendApplyPreservesExistingState(t *testing.T) {
 	before := state.NewSystemState()
 	before.Services["sshd"] = state.ServiceState{Name: "sshd", Enabled: true, Running: true}
 
-	after, err := b.Apply(before, transaction.Action{
+	handler, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionModifyConfig,
 		Target: "/etc/hostname",
 		Params: map[string]string{"content": "myhost\n"},
 	})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	after, err := handler.Apply(before)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -191,11 +223,15 @@ func TestBackendRealWriteAndRevert(t *testing.T) {
 	b := &Backend{simulate: false, backupRoot: filepath.Join(dir, "backups"), backups: make(map[string][]byte)}
 
 	before := state.NewSystemState()
-	after, err := b.Apply(before, transaction.Action{
+	handlerApply, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionModifyConfig,
 		Target: testFile,
 		Params: map[string]string{"content": "modified\n"},
 	})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	after, err := handlerApply.Apply(before)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -205,10 +241,14 @@ func TestBackendRealWriteAndRevert(t *testing.T) {
 		t.Fatalf("expected modified content, got %q", string(data))
 	}
 
-	reverted, err := b.Revert(after, transaction.Action{
+	handlerRevert, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionModifyConfig,
 		Target: testFile,
 	})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	reverted, err := handlerRevert.Revert(after)
 	if err != nil {
 		t.Fatalf("Revert: %v", err)
 	}
@@ -242,7 +282,7 @@ func TestBackendConflictDetection(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := b.Apply(before, transaction.Action{
+	handler, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionModifyConfig,
 		Target: testFile,
 		Params: map[string]string{
@@ -250,6 +290,10 @@ func TestBackendConflictDetection(t *testing.T) {
 			"expected_checksum": "wrongchecksum",
 		},
 	})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	_, err = handler.Apply(before)
 	if err == nil {
 		t.Fatal("expected conflict error due to checksum mismatch, but got nil")
 	}
@@ -259,20 +303,28 @@ func TestBackendRevertToOriginalContent(t *testing.T) {
 	b := newBackend(t)
 	before := state.NewSystemState()
 
-	afterFirst, err := b.Apply(before, transaction.Action{
+	handlerFirst, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionModifyConfig,
 		Target: "/etc/hostname",
 		Params: map[string]string{"content": "first\n"},
 	})
 	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	afterFirst, err := handlerFirst.Apply(before)
+	if err != nil {
 		t.Fatalf("First Apply: %v", err)
 	}
 
-	afterSecond, err := b.Apply(afterFirst, transaction.Action{
+	handlerSecond, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionModifyConfig,
 		Target: "/etc/hostname",
 		Params: map[string]string{"content": "second\n"},
 	})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	afterSecond, err := handlerSecond.Apply(afterFirst)
 	if err != nil {
 		t.Fatalf("Second Apply: %v", err)
 	}
@@ -281,10 +333,14 @@ func TestBackendRevertToOriginalContent(t *testing.T) {
 		t.Fatalf("expected 'second\\n', got %q", string(afterSecond.Configs["/etc/hostname"].Content))
 	}
 
-	afterRevert, err := b.Revert(afterSecond, transaction.Action{
+	handlerRevert, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionModifyConfig,
 		Target: "/etc/hostname",
 	})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	afterRevert, err := handlerRevert.Revert(afterSecond)
 	if err != nil {
 		t.Fatalf("Revert: %v", err)
 	}

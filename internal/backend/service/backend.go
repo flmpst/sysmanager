@@ -22,14 +22,11 @@ func New() *Backend {
 	return &Backend{simulate: os.Getenv("SYSMGR_SIMULATE_SERVICE") == "1"}
 }
 
-// NewSimulated returns a backend that simulates all operations (for testing).
 func NewSimulated() *Backend {
 	return &Backend{simulate: true}
 }
 
-func (b *Backend) Name() string {
-	return backendName
-}
+func (b *Backend) Name() string { return backendName }
 
 func (b *Backend) CanHandle(act transaction.Action) bool {
 	switch act.Type {
@@ -41,164 +38,173 @@ func (b *Backend) CanHandle(act transaction.Action) bool {
 	return false
 }
 
-func (b *Backend) Validate(act transaction.Action, current *state.SystemState) error {
+func (b *Backend) NewAction(act transaction.Action) (transaction.ActionHandler, error) {
 	switch act.Type {
-	case transaction.ActionEnable, transaction.ActionDisable,
-		transaction.ActionStart, transaction.ActionStop,
-		transaction.ActionMask, transaction.ActionUnmask:
-		if act.Target == "" {
-			return fmt.Errorf("service: target name is empty")
-		}
-		return nil
-	default:
-		return fmt.Errorf("service: unsupported action type %s", act.Type)
+	case transaction.ActionEnable:
+		return &enableAction{serviceAction{BaseAction: base(act), b: b}}, nil
+	case transaction.ActionDisable:
+		return &disableAction{serviceAction{BaseAction: base(act), b: b}}, nil
+	case transaction.ActionStart:
+		return &startAction{serviceAction{BaseAction: base(act), b: b}}, nil
+	case transaction.ActionStop:
+		return &stopAction{serviceAction{BaseAction: base(act), b: b}}, nil
+	case transaction.ActionMask:
+		return &maskAction{serviceAction{BaseAction: base(act), b: b}}, nil
+	case transaction.ActionUnmask:
+		return &unmaskAction{serviceAction{BaseAction: base(act), b: b}}, nil
 	}
+	return nil, fmt.Errorf("service: unsupported action type %s", act.Type)
 }
 
-func (b *Backend) Plan(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
-	svcName := act.Target
+// --- action structs ---
+
+type serviceAction struct {
+	transaction.BaseAction
+	b *Backend
+}
+
+type enableAction struct{ serviceAction }
+type disableAction struct{ serviceAction }
+type startAction struct{ serviceAction }
+type stopAction struct{ serviceAction }
+type maskAction struct{ serviceAction }
+type unmaskAction struct{ serviceAction }
+
+func (a *enableAction) Description() string  { return "enable " + a.Target() }
+func (a *disableAction) Description() string { return "disable " + a.Target() }
+func (a *startAction) Description() string   { return "start " + a.Target() }
+func (a *stopAction) Description() string    { return "stop " + a.Target() }
+func (a *maskAction) Description() string    { return "mask " + a.Target() }
+func (a *unmaskAction) Description() string  { return "unmask " + a.Target() }
+
+func (a *enableAction) Validate(current *state.SystemState) error {
+	if a.Target() == "" {
+		return fmt.Errorf("service: target name is empty")
+	}
+	return nil
+}
+func (a *disableAction) Validate(current *state.SystemState) error {
+	if a.Target() == "" {
+		return fmt.Errorf("service: target name is empty")
+	}
+	return nil
+}
+func (a *startAction) Validate(current *state.SystemState) error {
+	if a.Target() == "" {
+		return fmt.Errorf("service: target name is empty")
+	}
+	return nil
+}
+func (a *stopAction) Validate(current *state.SystemState) error {
+	if a.Target() == "" {
+		return fmt.Errorf("service: target name is empty")
+	}
+	return nil
+}
+func (a *maskAction) Validate(current *state.SystemState) error {
+	if a.Target() == "" {
+		return fmt.Errorf("service: target name is empty")
+	}
+	return nil
+}
+func (a *unmaskAction) Validate(current *state.SystemState) error {
+	if a.Target() == "" {
+		return fmt.Errorf("service: target name is empty")
+	}
+	return nil
+}
+
+func (a *enableAction) Plan(current *state.SystemState) (*state.SystemState, error) {
+	return planSet(a.Target(), current, func(s *state.ServiceState) { s.Enabled = true })
+}
+func (a *disableAction) Plan(current *state.SystemState) (*state.SystemState, error) {
+	return planSet(a.Target(), current, func(s *state.ServiceState) { s.Enabled = false })
+}
+func (a *startAction) Plan(current *state.SystemState) (*state.SystemState, error) {
+	return planSet(a.Target(), current, func(s *state.ServiceState) { s.Running = true })
+}
+func (a *stopAction) Plan(current *state.SystemState) (*state.SystemState, error) {
+	return planSet(a.Target(), current, func(s *state.ServiceState) { s.Running = false })
+}
+func (a *maskAction) Plan(current *state.SystemState) (*state.SystemState, error) {
+	return planSet(a.Target(), current, func(s *state.ServiceState) { s.Masked = true })
+}
+func (a *unmaskAction) Plan(current *state.SystemState) (*state.SystemState, error) {
+	return planSet(a.Target(), current, func(s *state.ServiceState) { s.Masked = false })
+}
+
+func planSet(name string, current *state.SystemState, fn func(*state.ServiceState)) (*state.SystemState, error) {
 	next := copyState(current)
 	if next.Services == nil {
 		next.Services = make(map[string]state.ServiceState)
 	}
-	existing := next.Services[svcName]
-
+	existing := next.Services[name]
 	s := state.ServiceState{
-		Name:    svcName,
+		Name:    name,
 		Enabled: existing.Enabled,
 		Running: existing.Running,
 		Masked:  existing.Masked,
 	}
-
-	switch act.Type {
-	case transaction.ActionEnable:
-		s.Enabled = true
-	case transaction.ActionDisable:
-		s.Enabled = false
-	case transaction.ActionStart:
-		s.Running = true
-	case transaction.ActionStop:
-		s.Running = false
-	case transaction.ActionMask:
-		s.Masked = true
-	case transaction.ActionUnmask:
-		s.Masked = false
-	default:
-		return nil, fmt.Errorf("service: unsupported action type %s", act.Type)
-	}
-
-	next.Services[svcName] = s
+	fn(&s)
+	next.Services[name] = s
 	return next, nil
 }
 
-func (b *Backend) Apply(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
-	next, err := b.Plan(current, act)
+func applyWithPlan(a transaction.ActionHandler, b *Backend, current *state.SystemState, sysAction string) (*state.SystemState, error) {
+	planned, err := a.Plan(current)
 	if err != nil {
+		return nil, fmt.Errorf("plan: %w", err)
+	}
+	if err := b.systemctl(a.Target(), sysAction); err != nil {
 		return nil, err
 	}
-
-	switch act.Type {
-	case transaction.ActionEnable:
-		if err := b.systemctl(act.Target, "enable"); err != nil {
-			return nil, err
-		}
-	case transaction.ActionDisable:
-		if err := b.systemctl(act.Target, "disable"); err != nil {
-			return nil, err
-		}
-	case transaction.ActionStart:
-		if err := b.systemctl(act.Target, "start"); err != nil {
-			return nil, err
-		}
-	case transaction.ActionStop:
-		if err := b.systemctl(act.Target, "stop"); err != nil {
-			return nil, err
-		}
-	case transaction.ActionMask:
-		if err := b.systemctl(act.Target, "mask"); err != nil {
-			return nil, err
-		}
-	case transaction.ActionUnmask:
-		if err := b.systemctl(act.Target, "unmask"); err != nil {
-			return nil, err
-		}
-	default:
-		return nil, fmt.Errorf("service: unsupported action type %s", act.Type)
+	if running, err := isRunning(a.Target()); err == nil {
+		s := planned.Services[a.Target()]
+		s.Running = running
+		planned.Services[a.Target()] = s
 	}
-
-	// refresh Running from systemctl so state matches reality
-	if s, ok := next.Services[act.Target]; ok {
-		if running, err := isRunning(act.Target); err == nil {
-			s.Running = running
-		}
-		next.Services[act.Target] = s
-	}
-
-	return next, nil
+	return planned, nil
 }
 
-func (b *Backend) Revert(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
-	// Determine inverse action
-	inverse := act.Type
-	switch act.Type {
-	case transaction.ActionEnable:
-		inverse = transaction.ActionDisable
-	case transaction.ActionDisable:
-		inverse = transaction.ActionEnable
-	case transaction.ActionStart:
-		inverse = transaction.ActionStop
-	case transaction.ActionStop:
-		inverse = transaction.ActionStart
-	case transaction.ActionMask:
-		inverse = transaction.ActionUnmask
-	case transaction.ActionUnmask:
-		inverse = transaction.ActionMask
-	default:
-		return nil, fmt.Errorf("service: unsupported action type %s", act.Type)
-	}
-
-	next, err := b.Plan(current, transaction.Action{Type: inverse, Target: act.Target})
-	if err != nil {
-		return nil, err
-	}
-
-	switch inverse {
-	case transaction.ActionEnable:
-		if err := b.systemctl(act.Target, "enable"); err != nil {
-			return nil, err
-		}
-	case transaction.ActionDisable:
-		if err := b.systemctl(act.Target, "disable"); err != nil {
-			return nil, err
-		}
-	case transaction.ActionStart:
-		if err := b.systemctl(act.Target, "start"); err != nil {
-			return nil, err
-		}
-	case transaction.ActionStop:
-		if err := b.systemctl(act.Target, "stop"); err != nil {
-			return nil, err
-		}
-	case transaction.ActionMask:
-		if err := b.systemctl(act.Target, "mask"); err != nil {
-			return nil, err
-		}
-	case transaction.ActionUnmask:
-		if err := b.systemctl(act.Target, "unmask"); err != nil {
-			return nil, err
-		}
-	}
-
-	// refresh Running from systemctl
-	if s, ok := next.Services[act.Target]; ok {
-		if running, err := isRunning(act.Target); err == nil {
-			s.Running = running
-		}
-		next.Services[act.Target] = s
-	}
-
-	return next, nil
+func (a *enableAction) Apply(current *state.SystemState) (*state.SystemState, error) {
+	return applyWithPlan(a, a.b, current, "enable")
 }
+func (a *disableAction) Apply(current *state.SystemState) (*state.SystemState, error) {
+	return applyWithPlan(a, a.b, current, "disable")
+}
+func (a *startAction) Apply(current *state.SystemState) (*state.SystemState, error) {
+	return applyWithPlan(a, a.b, current, "start")
+}
+func (a *stopAction) Apply(current *state.SystemState) (*state.SystemState, error) {
+	return applyWithPlan(a, a.b, current, "stop")
+}
+func (a *maskAction) Apply(current *state.SystemState) (*state.SystemState, error) {
+	return applyWithPlan(a, a.b, current, "mask")
+}
+func (a *unmaskAction) Apply(current *state.SystemState) (*state.SystemState, error) {
+	return applyWithPlan(a, a.b, current, "unmask")
+}
+
+func (a *enableAction) Revert(current *state.SystemState) (*state.SystemState, error) {
+	return applyWithPlan(&disableAction{serviceAction{BaseAction: a.BaseAction, b: a.b}}, a.b, current, "disable")
+}
+func (a *disableAction) Revert(current *state.SystemState) (*state.SystemState, error) {
+	return applyWithPlan(&enableAction{serviceAction{BaseAction: a.BaseAction, b: a.b}}, a.b, current, "enable")
+}
+func (a *startAction) Revert(current *state.SystemState) (*state.SystemState, error) {
+	return applyWithPlan(&stopAction{serviceAction{BaseAction: a.BaseAction, b: a.b}}, a.b, current, "stop")
+}
+func (a *stopAction) Revert(current *state.SystemState) (*state.SystemState, error) {
+	return applyWithPlan(&startAction{serviceAction{BaseAction: a.BaseAction, b: a.b}}, a.b, current, "start")
+}
+func (a *maskAction) Revert(current *state.SystemState) (*state.SystemState, error) {
+	return applyWithPlan(&unmaskAction{serviceAction{BaseAction: a.BaseAction, b: a.b}}, a.b, current, "unmask")
+}
+func (a *unmaskAction) Revert(current *state.SystemState) (*state.SystemState, error) {
+	return applyWithPlan(&maskAction{serviceAction{BaseAction: a.BaseAction, b: a.b}}, a.b, current, "mask")
+}
+
+// --- backend helpers (unchanged) ---
 
 func isRunning(unit string) (bool, error) {
 	if runtime.GOOS != "linux" {
@@ -207,7 +213,7 @@ func isRunning(unit string) (bool, error) {
 	cmd := exec.Command("systemctl", "is-active", unit)
 	out, err := cmd.Output()
 	if err != nil {
-		return false, nil // not running or error
+		return false, nil
 	}
 	return strings.TrimSpace(string(out)) == "active", nil
 }
@@ -225,6 +231,8 @@ func (b *Backend) systemctl(unit, action string) error {
 	log.Info("service "+action, "unit", unit)
 	return nil
 }
+
+// --- service listing (unchanged) ---
 
 func (b *Backend) ListServices() ([]state.ServiceState, error) {
 	if runtime.GOOS == "linux" {
@@ -253,20 +261,15 @@ func listSystemdUnits() ([]state.ServiceState, error) {
 			continue
 		}
 		name := strings.TrimSuffix(fields[0], ".service")
-
-		// skip template instances (user sessions, etc.)
 		if strings.Contains(name, "@") {
 			continue
 		}
-
 		active := fields[2]
 		sub := fields[3]
-
 		desc := ""
 		if len(fields) > 4 {
 			desc = strings.Join(fields[4:], " ")
 		}
-
 		services = append(services, state.ServiceState{
 			Name:        name,
 			Enabled:     sub == "enabled",
@@ -277,6 +280,8 @@ func listSystemdUnits() ([]state.ServiceState, error) {
 	}
 	return services, nil
 }
+
+// --- copyState (unchanged) ---
 
 func copyState(s *state.SystemState) *state.SystemState {
 	next := state.NewSystemState()
@@ -296,4 +301,8 @@ func copyState(s *state.SystemState) *state.SystemState {
 	next.Hardware = s.Hardware
 	next.CapturedAt = s.CapturedAt
 	return next
+}
+
+func base(act transaction.Action) transaction.BaseAction {
+	return transaction.BaseAction{ActType: act.Type, ActTarget: act.Target, Params: act.Params}
 }

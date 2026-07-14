@@ -1,16 +1,42 @@
 package fmpm
 
+/*
+#cgo LDFLAGS: -L${SRCDIR} -Wl,-rpath,${SRCDIR} -lfmpm
+#include <stdlib.h>
+
+extern void* fmpm_executor_new(char* root, char* cache);
+extern void  fmpm_executor_free(void* ptr);
+extern void  fmpm_transaction_free(void* ptr);
+extern void* fmpm_solver_new(void);
+extern void  fmpm_solver_free(void* ptr);
+extern void  fmpm_solver_load_local(void* sptr, void* eptr);
+extern void  fmpm_solver_load_remote(void* sptr, void* eptr);
+extern void  fmpm_solver_add_target(void* ptr, char* name, char* action);
+extern void* fmpm_solver_resolve(void* ptr);
+extern char* fmpm_transaction_status(void* ptr);
+extern char* fmpm_transaction_conflict_message(void* ptr);
+extern int   fmpm_executor_execute(void* ptr, void* txnPtr);
+extern char* fmpm_executor_error(void* ptr);
+extern char* fmpm_query_search(void* ptr, char* q);
+extern char* fmpm_query_remote(void* ptr);
+extern char* fmpm_query_installed(void* ptr);
+extern char* fmpm_executor_repo_list(void* ptr);
+extern int   fmpm_executor_repo_add(void* ptr, char* name, char* url, int priority);
+extern int   fmpm_executor_repo_remove(void* ptr, char* name);
+extern int   fmpm_executor_repo_sync(void* ptr);
+extern int   fmpm_sync(void* ptr);
+extern void  FreeCString(char* s);
+*/
+import "C"
 import (
 	"fmt"
 	"math"
 	"os"
-	"runtime"
 	"sort"
 	"strings"
 	"unicode/utf8"
+	"unsafe"
 
-	fmpmapi "fmpm-core/api"
-	"codeberg.org/flmp/sysmanager/libsyscore/log"
 	"codeberg.org/flmp/sysmanager/libsyscore/state"
 	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
 )
@@ -20,18 +46,22 @@ const backendName = "fmpm"
 type Backend struct {
 	simulate bool
 	backup   map[string]state.PackageState
-	fmpm     *fmpmapi.Manager
+	executor unsafe.Pointer
 }
 
-func New() *Backend {
+func New(root, cache string) *Backend {
 	b := &Backend{
 		simulate: os.Getenv("SYSMGR_SIMULATE_FMPM") == "1",
 		backup:   make(map[string]state.PackageState),
 	}
 	if !b.simulate {
-		mgr, err := fmpmapi.Open("")
-		if err == nil {
-			b.fmpm = mgr
+		cRoot := C.CString(root)
+		cCache := C.CString(cache)
+		ex := C.fmpm_executor_new(cRoot, cCache)
+		C.free(unsafe.Pointer(cRoot))
+		C.free(unsafe.Pointer(cCache))
+		if ex != nil {
+			b.executor = ex
 		}
 	}
 	return b
@@ -44,227 +74,143 @@ func NewSimulated() *Backend {
 	}
 }
 
-func (b *Backend) Name() string {
-	return backendName
-}
+func (b *Backend) Name() string { return backendName }
 
 func (b *Backend) CanHandle(act transaction.Action) bool {
 	return act.Type == transaction.ActionInstall || act.Type == transaction.ActionRemove
 }
 
-func (b *Backend) Validate(act transaction.Action, current *state.SystemState) error {
+func (b *Backend) NewAction(act transaction.Action) (transaction.ActionHandler, error) {
 	switch act.Type {
-	case transaction.ActionInstall, transaction.ActionRemove:
-		if act.Target == "" {
-			return fmt.Errorf("fmpm: package name is empty")
-		}
+	case transaction.ActionInstall:
+		return &installAction{
+			BaseAction: transaction.BaseAction{ActType: act.Type, ActTarget: act.Target, Params: act.Params},
+			b:          b,
+		}, nil
+	case transaction.ActionRemove:
+		return &removeAction{
+			BaseAction: transaction.BaseAction{ActType: act.Type, ActTarget: act.Target, Params: act.Params},
+			b:          b,
+		}, nil
+	default:
+		return nil, fmt.Errorf("fmpm: unsupported action type %s", act.Type)
+	}
+}
+
+func (b *Backend) solverExec(action, name string) error {
+	if b.executor == nil {
+		return fmt.Errorf("fmpm: not initialized")
+	}
+	ret := C.fmpm_sync(b.executor)
+	if ret != 0 {
+		return fmt.Errorf("fmpm sync before resolve failed")
+	}
+
+	solver := C.fmpm_solver_new()
+	if solver == nil {
+		return fmt.Errorf("fmpm: solver creation failed")
+	}
+	defer C.fmpm_solver_free(solver)
+
+	C.fmpm_solver_load_local(solver, b.executor)
+	C.fmpm_solver_load_remote(solver, b.executor)
+
+	cName := C.CString(name)
+	cAction := C.CString(action)
+	defer C.free(unsafe.Pointer(cName))
+	defer C.free(unsafe.Pointer(cAction))
+
+	C.fmpm_solver_add_target(solver, cName, cAction)
+
+	txn := C.fmpm_solver_resolve(solver)
+	if txn == nil {
+		return fmt.Errorf("fmpm: resolve returned nil")
+	}
+	defer C.fmpm_transaction_free(txn)
+
+	status := C.GoString(C.fmpm_transaction_status(txn))
+	if status != "SUCCESS" {
+		msg := C.GoString(C.fmpm_transaction_conflict_message(txn))
+		return fmt.Errorf("fmpm resolve failed: %s", msg)
+	}
+
+	ret = C.fmpm_executor_execute(b.executor, txn)
+	if ret != 0 {
+		errStr := C.GoString(C.fmpm_executor_error(b.executor))
+		return fmt.Errorf("fmpm execute failed: %s", errStr)
+	}
+	return nil
+}
+
+func (b *Backend) cgoInstall(name string) error {
+	if b.executor == nil {
+		return fmt.Errorf("fmpm: not initialized")
+	}
+	return b.solverExec("install", name)
+}
+
+func (b *Backend) cgoRemove(name string) error {
+	if b.executor == nil {
+		return fmt.Errorf("fmpm: not initialized")
+	}
+	return b.solverExec("remove", name)
+}
+
+func (b *Backend) cgoSync() error {
+	if b.executor == nil {
 		return nil
-	default:
-		return fmt.Errorf("fmpm: unsupported action type %s", act.Type)
 	}
+	ret := C.fmpm_sync(b.executor)
+	if ret != 0 {
+		return fmt.Errorf("fmpm sync failed")
+	}
+	return nil
 }
 
-func isKnown(name string, known []string) bool {
-	for _, k := range known {
-		if name == k {
-			return true
-		}
+func cgoJSON(fn func() *C.char) string {
+	p := fn()
+	if p == nil {
+		return "[]"
 	}
-	return false
-}
-
-func (b *Backend) Plan(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
-	switch act.Type {
-	case transaction.ActionInstall:
-		return b.planInstall(current, act)
-	case transaction.ActionRemove:
-		return b.planRemove(current, act)
-	default:
-		return nil, fmt.Errorf("fmpm: unsupported action type %s", act.Type)
-	}
-}
-
-func (b *Backend) Apply(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
-	switch act.Type {
-	case transaction.ActionInstall:
-		return b.install(current, act)
-	case transaction.ActionRemove:
-		return b.remove(current, act)
-	default:
-		return nil, fmt.Errorf("fmpm: unsupported action type %s", act.Type)
-	}
-}
-
-func (b *Backend) Revert(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
-	switch act.Type {
-	case transaction.ActionInstall:
-		return b.remove(current, act)
-	case transaction.ActionRemove:
-		return b.install(current, act)
-	default:
-		return nil, fmt.Errorf("fmpm: unsupported action type %s", act.Type)
-	}
-}
-
-func (b *Backend) planInstall(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
-	name := act.Target
-	next := copyState(current)
-	if next.Packages == nil {
-		next.Packages = make(map[string]state.PackageState)
-	}
-
-	if orig, ok := b.backup[name]; ok {
-		next.Packages[name] = orig
-		return next, nil
-	}
-
-	version := act.Params["version"]
-	if version == "" {
-		version = "1.0"
-	}
-	arch := act.Params["arch"]
-	if arch == "" {
-		arch = "amd64"
-	}
-	source := state.PackageSource(act.Params["source"])
-	if source == "" {
-		source = state.SourceOfficial
-	}
-
-	next.Packages[name] = state.PackageState{
-		Name:    name,
-		Version: version,
-		Arch:    arch,
-		Source:  source,
-	}
-	return next, nil
-}
-
-func (b *Backend) planRemove(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
-	name := act.Target
-	if _, exists := current.Packages[name]; !exists {
-		return nil, fmt.Errorf("fmpm: package %s is not installed", name)
-	}
-	next := copyState(current)
-	delete(next.Packages, name)
-	return next, nil
-}
-
-func (b *Backend) install(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
-	name := act.Target
-
-	_ = b.backup // backup map is used in planInstall via the backup check
-
-	if b.fmpm != nil && !b.simulate && runtime.GOOS == "linux" {
-		if err := b.fmpm.Install(name); err != nil {
-			return nil, fmt.Errorf("fmpm install: %w", err)
-		}
-	}
-
-	next, err := b.planInstall(current, act)
-	if err != nil {
-		return nil, err
-	}
-
-	var pkg state.PackageState
-	if orig, ok := b.backup[name]; ok {
-		delete(b.backup, name)
-		pkg = orig
-		log.Info("package reinstalled", "name", name, "version", pkg.Version, "arch", pkg.Arch, "source", pkg.Source, "mode", map[bool]string{true: "simulate", false: "real"}[b.simulate])
-	} else {
-		pkg = next.Packages[name]
-		log.Info("package installed", "name", name, "version", pkg.Version, "arch", pkg.Arch, "source", pkg.Source, "mode", map[bool]string{true: "simulate", false: "real"}[b.simulate])
-	}
-
-	return next, nil
-}
-
-func (b *Backend) remove(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
-	name := act.Target
-
-	pkg, exists := current.Packages[name]
-	if !exists {
-		return nil, fmt.Errorf("fmpm: package %s is not installed", name)
-	}
-
-	b.backup[name] = pkg
-
-	if b.fmpm != nil && !b.simulate && runtime.GOOS == "linux" {
-		if err := b.fmpm.Remove(name); err != nil {
-			delete(b.backup, name)
-			return nil, fmt.Errorf("fmpm remove: %w", err)
-		}
-	}
-
-	next, err := b.planRemove(current, act)
-	if err != nil {
-		delete(b.backup, name)
-		return nil, err
-	}
-
-	log.Info("package removed", "name", name, "version", pkg.Version, "mode", map[bool]string{true: "simulate", false: "real"}[b.simulate])
-	return next, nil
-}
-
-var commonPackages = []string{
-	"firefox", "thunderbird", "chromium", "brave", "librewolf",
-	"vim", "neovim", "emacs", "nano", "helix",
-	"curl", "wget", "git", "mercurial", "subversion",
-	"openssh", "openssl", "ca-certificates",
-	"systemd", "udev", "dbus", "polkit",
-	"pipewire", "pulseaudio", "alsa-utils",
-	"NetworkManager", "dhcpcd", "systemd-resolved",
-	"linux", "linux-firmware", "linux-headers",
-	"gcc", "clang", "make", "cmake", "python3", "go", "rust",
-	"nginx", "apache2", "lighttpd",
-	"mariadb", "postgresql", "sqlite",
-	"docker", "podman", "containerd",
-	"flatpak", "snapd", "snap",
-	"sudo", "doas", "wheel",
-	"bash", "zsh", "fish", "dash",
-	"htop", "btop", "iftop", "iotop",
-	"neofetch", "fastfetch", "screenfetch",
-	"tmux", "screen", "byobu",
+	defer C.FreeCString(p)
+	return C.GoString(p)
 }
 
 type RepoPkgInfo struct {
-	Name        string `json:"name"`
-	Version     string `json:"version"`
+	Name         string `json:"name"`
+	Version      string `json:"version"`
 	Architecture string `json:"architecture"`
-	Description string `json:"description"`
-	Repository  string `json:"repository"`
+	Description  string `json:"description"`
+	Repository   string `json:"repository"`
 }
 
 func (b *Backend) PackageInfo(name string) (*RepoPkgInfo, error) {
 	if name == "" {
 		return nil, fmt.Errorf("fmpm: package name is empty")
 	}
-	if b.fmpm != nil {
-		pkgs, err := b.fmpm.DB().SearchPackages(name)
-		if err != nil {
-			return nil, err
+	if b.executor != nil && !b.simulate {
+		raw := cgoJSON(func() *C.char {
+			cName := C.CString(name)
+			defer C.free(unsafe.Pointer(cName))
+			return C.fmpm_query_search(b.executor, cName)
+		})
+		var pkgs []struct {
+			N string `json:"n"`
+			V string `json:"v"`
+			A string `json:"a"`
+			D string `json:"d"`
 		}
-		for _, p := range pkgs {
-			if p.Name == name {
-				return &RepoPkgInfo{
-					Name:         p.Name,
-					Version:      p.Version,
-					Architecture: p.Architecture,
-					Description:  p.Description,
-					Repository:   p.Repository,
-				}, nil
+		if err := jsonUnmarshal([]byte(raw), &pkgs); err == nil {
+			for _, p := range pkgs {
+				if p.N == name {
+					return &RepoPkgInfo{Name: p.N, Version: p.V, Architecture: p.A, Description: p.D}, nil
+				}
 			}
 		}
 	}
-	// fallback: check commonPackages
 	for _, cn := range commonPackages {
 		if cn == name {
-			return &RepoPkgInfo{
-				Name:        name,
-				Version:     "—",
-				Description: "common package",
-				Repository:  "main",
-			}, nil
+			return &RepoPkgInfo{Name: name, Version: "—", Description: "common package", Repository: "main"}, nil
 		}
 	}
 	return nil, fmt.Errorf("fmpm: package %s not found", name)
@@ -274,35 +220,31 @@ func (b *Backend) SearchPackages(query string) ([]RepoPkgInfo, error) {
 	if query == "" {
 		return nil, nil
 	}
-	if b.fmpm != nil {
-		pkgs, err := b.fmpm.DB().SearchPackages(query)
-		if err != nil {
-			return nil, err
+	if b.executor != nil && !b.simulate {
+		raw := cgoJSON(func() *C.char {
+			cQ := C.CString(query)
+			defer C.free(unsafe.Pointer(cQ))
+			return C.fmpm_query_search(b.executor, cQ)
+		})
+		var pkgs []struct {
+			N string `json:"n"`
+			V string `json:"v"`
+			A string `json:"a"`
+			D string `json:"d"`
 		}
-		result := make([]RepoPkgInfo, 0, len(pkgs))
-		for _, p := range pkgs {
-			result = append(result, RepoPkgInfo{
-				Name:         p.Name,
-				Version:      p.Version,
-				Architecture: p.Architecture,
-				Description:  p.Description,
-				Repository:   p.Repository,
-			})
+		if err := jsonUnmarshal([]byte(raw), &pkgs); err == nil {
+			result := make([]RepoPkgInfo, 0, len(pkgs))
+			for _, p := range pkgs {
+				result = append(result, RepoPkgInfo{Name: p.N, Version: p.V, Architecture: p.A, Description: p.D})
+			}
+			return result, nil
 		}
-		return result, nil
 	}
-
-	// sim mode: filter commonPackages
 	queryLower := strings.ToLower(query)
 	var result []RepoPkgInfo
 	for _, name := range commonPackages {
 		if strings.Contains(strings.ToLower(name), queryLower) {
-			result = append(result, RepoPkgInfo{
-				Name:        name,
-				Version:     "—",
-				Description: "common package (simulated)",
-				Repository:  "main",
-			})
+			result = append(result, RepoPkgInfo{Name: name, Version: "—", Description: "common package (simulated)", Repository: "main"})
 		}
 	}
 	if result == nil {
@@ -320,16 +262,12 @@ func (b *Backend) SuggestPackages(input string) []Suggestion {
 	if input == "" {
 		return nil
 	}
-
 	known := b.getAllKnownPackages()
-
-	// exact match — no suggestion needed
 	for _, k := range known {
 		if input == k {
 			return nil
 		}
 	}
-
 	type candidate struct {
 		name string
 		dist int
@@ -341,29 +279,22 @@ func (b *Backend) SuggestPackages(input string) []Suggestion {
 			candidates = append(candidates, candidate{k, d})
 		}
 	}
-
 	if len(candidates) == 0 {
 		return nil
 	}
-
 	sort.Slice(candidates, func(i, j int) bool {
 		return candidates[i].dist < candidates[j].dist
 	})
-
 	limit := 5
 	if len(candidates) < limit {
 		limit = len(candidates)
 	}
-
 	result := make([]Suggestion, 0, limit)
 	maxInputLen := utf8.RuneCountInString(input)
 	for _, c := range candidates[:limit] {
 		maxLen := max(maxInputLen, utf8.RuneCountInString(c.name))
 		score := 1.0 - float64(c.dist)/float64(maxLen)
-		result = append(result, Suggestion{
-			Name:  c.name,
-			Score: math.Round(score*100) / 100,
-		})
+		result = append(result, Suggestion{Name: c.name, Score: math.Round(score*100) / 100})
 	}
 	return result
 }
@@ -379,22 +310,20 @@ func (b *Backend) IsKnown(name string) bool {
 
 func (b *Backend) getAllKnownPackages() []string {
 	seen := make(map[string]bool)
-
-	// baseline: common packages
 	for _, p := range commonPackages {
 		seen[p] = true
 	}
-
-	// real mode: merge with repo packages
-	if b.fmpm != nil {
-		pkgs, err := b.fmpm.DB().SearchPackages("")
-		if err == nil {
+	if b.executor != nil && !b.simulate {
+		raw := cgoJSON(func() *C.char {
+			return C.fmpm_query_remote(b.executor)
+		})
+		var pkgs []struct{ N string }
+		if err := jsonUnmarshal([]byte(raw), &pkgs); err == nil {
 			for _, p := range pkgs {
-				seen[p.Name] = true
+				seen[p.N] = true
 			}
 		}
 	}
-
 	result := make([]string, 0, len(seen))
 	for name := range seen {
 		result = append(result, name)
@@ -402,57 +331,51 @@ func (b *Backend) getAllKnownPackages() []string {
 	return result
 }
 
-func levenshtein(a, b string) int {
-	if a == b {
-		return 0
+func (b *Backend) RepoList() (string, error) {
+	if b.executor == nil {
+		return "[]", nil
 	}
-	la, lb := utf8.RuneCountInString(a), utf8.RuneCountInString(b)
-	if la == 0 {
-		return lb
-	}
-	if lb == 0 {
-		return la
-	}
-	if la > lb {
-		a, b = b, a
-		la, lb = lb, la
-	}
-	row := make([]int, la+1)
-	for i := range row {
-		row[i] = i
-	}
-	for i := 1; i <= lb; i++ {
-		prev := i
-		for j := 1; j <= la; j++ {
-			cost := 1
-			if rune(a[j-1]) == rune(b[i-1]) {
-				cost = 0
-			}
-			val := min(row[j]+1, min(prev+1, row[j-1]+cost))
-			row[j-1] = prev
-			prev = val
-		}
-		row[la] = prev
-	}
-	return row[la]
+	raw := cgoJSON(func() *C.char {
+		return C.fmpm_executor_repo_list(b.executor)
+	})
+	return raw, nil
 }
 
-func copyState(s *state.SystemState) *state.SystemState {
-	next := state.NewSystemState()
-	if s == nil {
-		return next
+func (b *Backend) RepoAdd(name, url string, priority int) error {
+	if b.executor == nil {
+		return fmt.Errorf("fmpm: not initialized")
 	}
-	for k, v := range s.Packages {
-		next.Packages[k] = v
+	cName := C.CString(name)
+	cURL := C.CString(url)
+	defer C.free(unsafe.Pointer(cName))
+	defer C.free(unsafe.Pointer(cURL))
+	ret := C.fmpm_executor_repo_add(b.executor, cName, cURL, C.int(priority))
+	if ret != 0 {
+		return fmt.Errorf("fmpm: repo add failed")
 	}
-	for k, v := range s.Configs {
-		next.Configs[k] = v
+	return nil
+}
+
+func (b *Backend) RepoRemove(name string) error {
+	if b.executor == nil {
+		return fmt.Errorf("fmpm: not initialized")
 	}
-	for k, v := range s.Services {
-		next.Services[k] = v
+	cName := C.CString(name)
+	defer C.free(unsafe.Pointer(cName))
+	ret := C.fmpm_executor_repo_remove(b.executor, cName)
+	if ret != 0 {
+		return fmt.Errorf("fmpm: repo remove failed")
 	}
-	next.Boot = s.Boot
-	next.Hardware = s.Hardware
-	next.CapturedAt = s.CapturedAt
-	return next
+	return nil
+}
+
+func (b *Backend) RepoSync() error {
+	if b.executor == nil {
+		return nil
+	}
+	ret := C.fmpm_executor_repo_sync(b.executor)
+	if ret != 0 {
+		return fmt.Errorf("fmpm: repo sync failed")
+	}
+	return nil
 }

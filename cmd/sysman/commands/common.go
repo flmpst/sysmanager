@@ -85,9 +85,9 @@ func RunMultiTx(obj dbus.BusObject, actions []actionDef, title string) {
 	if err != nil {
 		Fatal("error: %v", err)
 	}
-	pretty := PrettyJSON(preview)
+	rendered := RenderDiff(preview)
 
-	if !hasChanges(pretty) {
+	if !hasChanges(rendered) {
 		cancelTx(obj, txID)
 		if len(actions) == 1 && actions[0].Type == "install" {
 			fmt.Printf("  package %s is already installed\n", actions[0].Target)
@@ -97,7 +97,7 @@ func RunMultiTx(obj dbus.BusObject, actions []actionDef, title string) {
 		return
 	}
 
-	fmt.Println(pretty)
+	fmt.Println(rendered)
 
 	if !Confirm("Continue?") {
 		cancelTx(obj, txID)
@@ -105,12 +105,23 @@ func RunMultiTx(obj dbus.BusObject, actions []actionDef, title string) {
 		os.Exit(0)
 	}
 
-	err = obj.Call(Iface+".Commit", 0, txID).Store()
+	var result string
+	err = obj.Call(Iface+".Commit", 0, txID).Store(&result)
 	if err != nil {
 		Fatal("error: %v", err)
 	}
 
-	fmt.Println("done")
+	type commitResult struct {
+		Success    bool   `json:"success"`
+		TxID       string `json:"transaction_id"`
+		DurationMs int64  `json:"duration_ms"`
+	}
+	var cr commitResult
+	if jErr := json.Unmarshal([]byte(result), &cr); jErr == nil && cr.Success {
+		fmt.Printf("  committed in %dms\n", cr.DurationMs)
+	} else {
+		fmt.Println("  committed")
+	}
 }
 
 func cancelTx(obj dbus.BusObject, txID string) {
@@ -296,29 +307,6 @@ func Fatal(format string, args ...any) {
 	os.Exit(1)
 }
 
-type diffEntry struct {
-	Type      string `json:"type"`
-	Component string `json:"component"`
-	Key       string `json:"key"`
-	Field     string `json:"field,omitempty"`
-	Before    any    `json:"before,omitempty"`
-	After     any    `json:"after,omitempty"`
-}
-
-type diffData struct {
-	Entries []diffEntry `json:"entries"`
-}
-
-func boolOnOff(v any) string {
-	if b, ok := v.(bool); ok {
-		if b {
-			return "on"
-		}
-		return "off"
-	}
-	return fmt.Sprintf("%v", v)
-}
-
 func PrettyJSON(raw string) string {
 	var d diffData
 	if err := json.Unmarshal([]byte(raw), &d); err != nil {
@@ -328,7 +316,6 @@ func PrettyJSON(raw string) string {
 		return "  (no changes)"
 	}
 	var b strings.Builder
-	// group by component/key for cleaner output
 	type header struct{ component, key string }
 	groups := make(map[header][]diffEntry)
 	var order []header
@@ -371,6 +358,16 @@ func PrettyJSON(raw string) string {
 		}
 	}
 	return b.String()
+}
+
+func boolOnOff(v any) string {
+	if b, ok := v.(bool); ok {
+		if b {
+			return "on"
+		}
+		return "off"
+	}
+	return fmt.Sprintf("%v", v)
 }
 
 func EscapeJSON(s string) string {

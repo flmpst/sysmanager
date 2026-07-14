@@ -21,7 +21,11 @@ func TestBackendName(t *testing.T) {
 
 func TestBackendValidateInstall(t *testing.T) {
 	b := newBackend(t)
-	err := b.Validate(transaction.Action{Type: transaction.ActionInstall, Target: "firefox"}, nil)
+	handler, err := b.NewAction(transaction.Action{Type: transaction.ActionInstall, Target: "firefox"})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	err = handler.Validate(nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -29,7 +33,11 @@ func TestBackendValidateInstall(t *testing.T) {
 
 func TestBackendValidateRemove(t *testing.T) {
 	b := newBackend(t)
-	err := b.Validate(transaction.Action{Type: transaction.ActionRemove, Target: "firefox"}, nil)
+	handler, err := b.NewAction(transaction.Action{Type: transaction.ActionRemove, Target: "firefox"})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	err = handler.Validate(nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -37,7 +45,11 @@ func TestBackendValidateRemove(t *testing.T) {
 
 func TestBackendValidateEmptyTarget(t *testing.T) {
 	b := newBackend(t)
-	err := b.Validate(transaction.Action{Type: transaction.ActionInstall, Target: ""}, nil)
+	handler, err := b.NewAction(transaction.Action{Type: transaction.ActionInstall, Target: ""})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	err = handler.Validate(nil)
 	if err == nil {
 		t.Fatal("expected error for empty target")
 	}
@@ -45,7 +57,7 @@ func TestBackendValidateEmptyTarget(t *testing.T) {
 
 func TestBackendValidateUnsupportedType(t *testing.T) {
 	b := newBackend(t)
-	err := b.Validate(transaction.Action{Type: transaction.ActionEnable, Target: "sshd"}, nil)
+	_, err := b.NewAction(transaction.Action{Type: transaction.ActionEnable, Target: "sshd"})
 	if err == nil {
 		t.Fatal("expected error for enable action")
 	}
@@ -54,8 +66,12 @@ func TestBackendValidateUnsupportedType(t *testing.T) {
 func TestBackendApplyInstall(t *testing.T) {
 	b := newBackend(t)
 	before := state.NewSystemState()
+	handler, err := b.NewAction(transaction.Action{Type: transaction.ActionInstall, Target: "firefox"})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
 
-	after, err := b.Apply(before, transaction.Action{Type: transaction.ActionInstall, Target: "firefox"})
+	after, err := handler.Apply(before)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -74,12 +90,16 @@ func TestBackendApplyInstall(t *testing.T) {
 func TestBackendApplyInstallWithParams(t *testing.T) {
 	b := newBackend(t)
 	before := state.NewSystemState()
-
-	after, err := b.Apply(before, transaction.Action{
+	handler, err := b.NewAction(transaction.Action{
 		Type:   transaction.ActionInstall,
 		Target: "python",
 		Params: map[string]string{"version": "3.12", "arch": "arm64", "source": "community"},
 	})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+
+	after, err := handler.Apply(before)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -99,8 +119,12 @@ func TestBackendApplyRemove(t *testing.T) {
 	b := newBackend(t)
 	before := state.NewSystemState()
 	before.Packages["firefox"] = state.PackageState{Name: "firefox", Version: "1.0", Source: state.SourceOfficial}
+	handler, err := b.NewAction(transaction.Action{Type: transaction.ActionRemove, Target: "firefox"})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
 
-	after, err := b.Apply(before, transaction.Action{Type: transaction.ActionRemove, Target: "firefox"})
+	after, err := handler.Apply(before)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -112,8 +136,12 @@ func TestBackendApplyRemove(t *testing.T) {
 func TestBackendApplyRemoveNonExistent(t *testing.T) {
 	b := newBackend(t)
 	before := state.NewSystemState()
+	handler, err := b.NewAction(transaction.Action{Type: transaction.ActionRemove, Target: "nonexistent"})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
 
-	_, err := b.Apply(before, transaction.Action{Type: transaction.ActionRemove, Target: "nonexistent"})
+	_, err = handler.Apply(before)
 	if err == nil {
 		t.Fatal("expected error removing non-existent package")
 	}
@@ -122,9 +150,13 @@ func TestBackendApplyRemoveNonExistent(t *testing.T) {
 func TestBackendRevertInstall(t *testing.T) {
 	b := newBackend(t)
 	before := state.NewSystemState()
+	handler, err := b.NewAction(transaction.Action{Type: transaction.ActionInstall, Target: "curl"})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
 
-	afterApply, _ := b.Apply(before, transaction.Action{Type: transaction.ActionInstall, Target: "curl"})
-	afterRevert, err := b.Revert(afterApply, transaction.Action{Type: transaction.ActionInstall, Target: "curl"})
+	afterApply, _ := handler.Apply(before)
+	afterRevert, err := handler.Revert(afterApply)
 	if err != nil {
 		t.Fatalf("Revert: %v", err)
 	}
@@ -137,9 +169,13 @@ func TestBackendRevertRemove(t *testing.T) {
 	b := newBackend(t)
 	before := state.NewSystemState()
 	before.Packages["git"] = state.PackageState{Name: "git", Version: "2.0", Source: state.SourceOfficial}
+	handler, err := b.NewAction(transaction.Action{Type: transaction.ActionRemove, Target: "git"})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
 
-	afterRemove, _ := b.Apply(before, transaction.Action{Type: transaction.ActionRemove, Target: "git"})
-	afterRevert, err := b.Revert(afterRemove, transaction.Action{Type: transaction.ActionRemove, Target: "git"})
+	afterRemove, _ := handler.Apply(before)
+	afterRevert, err := handler.Revert(afterRemove)
 	if err != nil {
 		t.Fatalf("Revert: %v", err)
 	}
@@ -156,8 +192,12 @@ func TestBackendApplyPreservesExistingState(t *testing.T) {
 	b := newBackend(t)
 	before := state.NewSystemState()
 	before.Services["sshd"] = state.ServiceState{Name: "sshd", Enabled: true, Running: true}
+	handler, err := b.NewAction(transaction.Action{Type: transaction.ActionInstall, Target: "nginx"})
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
 
-	after, _ := b.Apply(before, transaction.Action{Type: transaction.ActionInstall, Target: "nginx"})
+	after, _ := handler.Apply(before)
 	if _, ok := after.Services["sshd"]; !ok {
 		t.Fatal("sshd should still exist after package install")
 	}
@@ -166,9 +206,11 @@ func TestBackendApplyPreservesExistingState(t *testing.T) {
 func TestBackendApplyMultipleInstall(t *testing.T) {
 	b := newBackend(t)
 	before := state.NewSystemState()
+	handlerA, _ := b.NewAction(transaction.Action{Type: transaction.ActionInstall, Target: "a"})
+	handlerB, _ := b.NewAction(transaction.Action{Type: transaction.ActionInstall, Target: "b"})
 
-	after, _ := b.Apply(before, transaction.Action{Type: transaction.ActionInstall, Target: "a"})
-	after, _ = b.Apply(after, transaction.Action{Type: transaction.ActionInstall, Target: "b"})
+	after, _ := handlerA.Apply(before)
+	after, _ = handlerB.Apply(after)
 
 	if len(after.Packages) != 2 {
 		t.Fatalf("expected 2 packages, got %d", len(after.Packages))

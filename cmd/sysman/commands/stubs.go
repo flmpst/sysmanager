@@ -4,12 +4,12 @@ func init() {
 	tree = append(tree,
 		Command{
 			Name:        "repo",
-			Description: "Repository management (coming soon)",
+			Description: "Repository management",
 			Subcommands: []Command{
-				{Name: "list", Description: "List repositories", Handler: stubHandler("repo list")},
-				{Name: "add", Description: "Add a repository", Handler: stubHandler("repo add")},
-				{Name: "remove", Description: "Remove a repository", Handler: stubHandler("repo remove")},
-				{Name: "refresh", Description: "Refresh all repositories", Handler: stubHandler("repo refresh")},
+				{Name: "list", Description: "List repositories", Handler: handleRepoList},
+				{Name: "add", Description: "Add a repository", Handler: handleRepoAdd},
+				{Name: "remove", Description: "Remove a repository", Handler: handleRepoRemove},
+				{Name: "refresh", Description: "Refresh all repositories", Handler: handleRepoRefresh},
 			},
 		},
 		Command{
@@ -17,8 +17,8 @@ func init() {
 			Description: "System diagnostics",
 			Subcommands: []Command{
 				{Name: "status", Description: "System hardware overview", Handler: handleSystemStatus},
-				{Name: "doctor", Description: "Run system diagnostics (coming soon)", Handler: stubHandler("system doctor")},
-				{Name: "repair", Description: "Attempt system repair (coming soon)", Handler: stubHandler("system repair")},
+				{Name: "doctor", Description: "Run system diagnostics", Handler: handleSystemDoctor},
+				{Name: "repair", Description: "Attempt system repair", Handler: handleSystemRepair},
 			},
 		},
 		Command{

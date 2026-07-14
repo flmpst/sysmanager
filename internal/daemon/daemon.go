@@ -78,7 +78,7 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 	mgr := transaction.NewManager(j)
 	cfgB := cfgbackend.New()
 	svcB := svcbackend.New()
-	fmpmB := fmpmbackend.New()
+	fmpmB := fmpmbackend.New("/var/lib/fmpm", "/var/cache/fmpm")
 	mgr.RegisterBackend(cfgB)
 	mgr.RegisterBackend(svcB)
 	mgr.RegisterBackend(fmpmB)

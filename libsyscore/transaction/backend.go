@@ -1,21 +1,18 @@
 package transaction
 
-import "codeberg.org/flmp/sysmanager/libsyscore/state"
+import "fmt"
 
 type Backend interface {
 	Name() string
 	CanHandle(action Action) bool
-	Validate(action Action, current *state.SystemState) error
-	Plan(current *state.SystemState, action Action) (*state.SystemState, error)
-	Apply(current *state.SystemState, action Action) (*state.SystemState, error)
-	Revert(current *state.SystemState, action Action) (*state.SystemState, error)
+	NewAction(action Action) (ActionHandler, error)
 }
 
-func handlerFor(backends []Backend, act Action) (Backend, bool) {
+func newHandler(backends []Backend, act Action) (ActionHandler, error) {
 	for _, b := range backends {
 		if b.CanHandle(act) {
-			return b, true
+			return b.NewAction(act)
 		}
 	}
-	return nil, false
+	return nil, fmt.Errorf("no backend can handle action %s:%s", act.Type, act.Target)
 }

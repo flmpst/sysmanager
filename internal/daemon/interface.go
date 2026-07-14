@@ -419,3 +419,47 @@ func (d *Daemon) History() (string, *dbus.Error) {
 	log.Debug("history queried", "count", len(txs))
 	return string(b), nil
 }
+
+func (d *Daemon) RepoList() (string, *dbus.Error) {
+	if err := d.checkAuth("RepoList", ""); err != nil {
+		return "", err
+	}
+	raw, err := d.fmpmBackend.RepoList()
+	if err != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("repo list: %w", err))
+	}
+	return raw, nil
+}
+
+func (d *Daemon) RepoAdd(name, url string, priority int32) *dbus.Error {
+	if err := d.checkAuth("RepoAdd", name); err != nil {
+		return err
+	}
+	if err := d.fmpmBackend.RepoAdd(name, url, int(priority)); err != nil {
+		return dbus.MakeFailedError(fmt.Errorf("repo add: %w", err))
+	}
+	log.Info("repo added", "name", name, "url", url, "priority", priority)
+	return nil
+}
+
+func (d *Daemon) RepoRemove(name string) *dbus.Error {
+	if err := d.checkAuth("RepoRemove", name); err != nil {
+		return err
+	}
+	if err := d.fmpmBackend.RepoRemove(name); err != nil {
+		return dbus.MakeFailedError(fmt.Errorf("repo remove: %w", err))
+	}
+	log.Info("repo removed", "name", name)
+	return nil
+}
+
+func (d *Daemon) RepoSync() *dbus.Error {
+	if err := d.checkAuth("RepoSync", ""); err != nil {
+		return err
+	}
+	if err := d.fmpmBackend.RepoSync(); err != nil {
+		return dbus.MakeFailedError(fmt.Errorf("repo sync: %w", err))
+	}
+	log.Info("repos synced")
+	return nil
+}

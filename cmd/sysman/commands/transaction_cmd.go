@@ -58,7 +58,7 @@ func txPreview(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	if err != nil {
 		Fatal("error: %v", err)
 	}
-	fmt.Println(PrettyJSON(result))
+	fmt.Println(RenderDiff(result))
 }
 
 func txCommit(conn *dbus.Conn, obj dbus.BusObject, args []string) {

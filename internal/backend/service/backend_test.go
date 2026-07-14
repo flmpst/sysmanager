@@ -19,9 +19,19 @@ func TestBackendName(t *testing.T) {
 	}
 }
 
+func newHandler(t *testing.T, b *Backend, act transaction.Action) transaction.ActionHandler {
+	t.Helper()
+	h, err := b.NewAction(act)
+	if err != nil {
+		t.Fatalf("NewAction: %v", err)
+	}
+	return h
+}
+
 func TestBackendValidateEnable(t *testing.T) {
 	b := newBackend(t)
-	err := b.Validate(transaction.Action{Type: transaction.ActionEnable, Target: "sshd"}, nil)
+	h := newHandler(t, b, transaction.Action{Type: transaction.ActionEnable, Target: "sshd"})
+	err := h.Validate(nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -29,7 +39,8 @@ func TestBackendValidateEnable(t *testing.T) {
 
 func TestBackendValidateEmptyTarget(t *testing.T) {
 	b := newBackend(t)
-	err := b.Validate(transaction.Action{Type: transaction.ActionEnable, Target: ""}, nil)
+	h := newHandler(t, b, transaction.Action{Type: transaction.ActionEnable, Target: ""})
+	err := h.Validate(nil)
 	if err == nil {
 		t.Fatal("expected error for empty target")
 	}
@@ -37,7 +48,7 @@ func TestBackendValidateEmptyTarget(t *testing.T) {
 
 func TestBackendValidateUnsupportedType(t *testing.T) {
 	b := newBackend(t)
-	err := b.Validate(transaction.Action{Type: transaction.ActionInstall, Target: "sshd"}, nil)
+	_, err := b.NewAction(transaction.Action{Type: transaction.ActionInstall, Target: "sshd"})
 	if err == nil {
 		t.Fatal("expected error for install action")
 	}
@@ -45,7 +56,8 @@ func TestBackendValidateUnsupportedType(t *testing.T) {
 
 func TestBackendValidateDisable(t *testing.T) {
 	b := newBackend(t)
-	err := b.Validate(transaction.Action{Type: transaction.ActionDisable, Target: "bluetooth"}, nil)
+	h := newHandler(t, b, transaction.Action{Type: transaction.ActionDisable, Target: "bluetooth"})
+	err := h.Validate(nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -54,8 +66,9 @@ func TestBackendValidateDisable(t *testing.T) {
 func TestBackendApplyEnableCreatesState(t *testing.T) {
 	b := newBackend(t)
 	before := state.NewSystemState()
+	h := newHandler(t, b, transaction.Action{Type: transaction.ActionEnable, Target: "docker"})
 
-	after, err := b.Apply(before, transaction.Action{Type: transaction.ActionEnable, Target: "docker"})
+	after, err := h.Apply(before)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -72,8 +85,9 @@ func TestBackendApplyDisableCreatesState(t *testing.T) {
 	b := newBackend(t)
 	before := state.NewSystemState()
 	before.Services["docker"] = state.ServiceState{Name: "docker", Enabled: true, Running: true}
+	h := newHandler(t, b, transaction.Action{Type: transaction.ActionDisable, Target: "docker"})
 
-	after, err := b.Apply(before, transaction.Action{Type: transaction.ActionDisable, Target: "docker"})
+	after, err := h.Apply(before)
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
@@ -86,9 +100,10 @@ func TestBackendApplyDisableCreatesState(t *testing.T) {
 func TestBackendRevertEnable(t *testing.T) {
 	b := newBackend(t)
 	before := state.NewSystemState()
+	h := newHandler(t, b, transaction.Action{Type: transaction.ActionEnable, Target: "cups"})
 
-	afterApply, _ := b.Apply(before, transaction.Action{Type: transaction.ActionEnable, Target: "cups"})
-	afterRevert, err := b.Revert(afterApply, transaction.Action{Type: transaction.ActionEnable, Target: "cups"})
+	afterApply, _ := h.Apply(before)
+	afterRevert, err := h.Revert(afterApply)
 	if err != nil {
 		t.Fatalf("Revert: %v", err)
 	}
@@ -102,9 +117,10 @@ func TestBackendRevertDisable(t *testing.T) {
 	b := newBackend(t)
 	before := state.NewSystemState()
 	before.Services["ftp"] = state.ServiceState{Name: "ftp", Enabled: true, Running: true}
+	h := newHandler(t, b, transaction.Action{Type: transaction.ActionDisable, Target: "ftp"})
 
-	afterDisable, _ := b.Apply(before, transaction.Action{Type: transaction.ActionDisable, Target: "ftp"})
-	afterRevert, err := b.Revert(afterDisable, transaction.Action{Type: transaction.ActionDisable, Target: "ftp"})
+	afterDisable, _ := h.Apply(before)
+	afterRevert, err := h.Revert(afterDisable)
 	if err != nil {
 		t.Fatalf("Revert: %v", err)
 	}
@@ -118,8 +134,9 @@ func TestBackendApplyPreservesExistingServices(t *testing.T) {
 	b := newBackend(t)
 	before := state.NewSystemState()
 	before.Services["sshd"] = state.ServiceState{Name: "sshd", Enabled: true, Running: true}
+	h := newHandler(t, b, transaction.Action{Type: transaction.ActionEnable, Target: "nginx"})
 
-	after, _ := b.Apply(before, transaction.Action{Type: transaction.ActionEnable, Target: "nginx"})
+	after, _ := h.Apply(before)
 	if _, ok := after.Services["sshd"]; !ok {
 		t.Fatal("sshd should still exist after adding nginx")
 	}

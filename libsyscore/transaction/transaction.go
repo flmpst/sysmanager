@@ -91,12 +91,12 @@ func (m *Manager) AddAction(tx *Transaction, act Action) error {
 	if tx.Status != StatusPending {
 		return errors.New("transaction is not pending")
 	}
-	b, ok := handlerFor(m.backends, act)
-	if !ok {
-		return fmt.Errorf("no backend can handle action %s:%s", act.Type, act.Target)
+	h, err := newHandler(m.backends, act)
+	if err != nil {
+		return err
 	}
-	if err := b.Validate(act, tx.StateBefore); err != nil {
-		return fmt.Errorf("backend %s validation failed: %w", b.Name(), err)
+	if err := h.Validate(tx.StateBefore); err != nil {
+		return fmt.Errorf("%s validation failed: %w", h.Type(), err)
 	}
 	tx.Actions = append(tx.Actions, act)
 	return m.journal.Save(tx)
@@ -108,13 +108,13 @@ func (m *Manager) Preview(tx *Transaction) (*state.Diff, error) {
 	}
 	current := tx.StateBefore
 	for _, act := range tx.Actions {
-		b, ok := handlerFor(m.backends, act)
-		if !ok {
-			return nil, fmt.Errorf("no backend could handle action %s:%s", act.Type, act.Target)
-		}
-		next, err := b.Plan(current, act)
+		h, err := newHandler(m.backends, act)
 		if err != nil {
-			return nil, fmt.Errorf("%s plan failed: %w", b.Name(), err)
+			return nil, err
+		}
+		next, err := h.Plan(current)
+		if err != nil {
+			return nil, fmt.Errorf("%s plan failed: %w", h.Type(), err)
 		}
 		current = next
 	}
@@ -129,17 +129,17 @@ func (m *Manager) Commit(tx *Transaction) error {
 
 	current := tx.StateBefore
 	for _, act := range tx.Actions {
-		b, ok := handlerFor(m.backends, act)
-		if !ok {
-			tx.Status = StatusFailed
-			m.journal.Save(tx)
-			return fmt.Errorf("no backend could handle action %s:%s", act.Type, act.Target)
-		}
-		next, err := b.Apply(current, act)
+		h, err := newHandler(m.backends, act)
 		if err != nil {
 			tx.Status = StatusFailed
 			m.journal.Save(tx)
-			return fmt.Errorf("%s apply failed: %w", b.Name(), err)
+			return fmt.Errorf("commit failed: %w", err)
+		}
+		next, err := h.Apply(current)
+		if err != nil {
+			tx.Status = StatusFailed
+			m.journal.Save(tx)
+			return fmt.Errorf("%s apply failed: %w", h.Type(), err)
 		}
 		current = next
 	}
@@ -163,13 +163,13 @@ func (m *Manager) Rollback(tx *Transaction) error {
 	}
 	for i := len(tx.Actions) - 1; i >= 0; i-- {
 		act := tx.Actions[i]
-		b, ok := handlerFor(m.backends, act)
-		if !ok {
-			return fmt.Errorf("rollback failed on action %s:%s", act.Type, act.Target)
-		}
-		next, err := b.Revert(current, act)
+		h, err := newHandler(m.backends, act)
 		if err != nil {
-			return fmt.Errorf("rollback failed on action %s:%s: %w", act.Type, act.Target, err)
+			return fmt.Errorf("rollback failed: %w", err)
+		}
+		next, err := h.Revert(current)
+		if err != nil {
+			return fmt.Errorf("rollback failed on %s:%s: %w", h.Type(), h.Target(), err)
 		}
 		current = next
 	}

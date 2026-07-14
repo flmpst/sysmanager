@@ -50,134 +50,14 @@ func (b *Backend) CanHandle(act transaction.Action) bool {
 	return act.Type == transaction.ActionModifyConfig
 }
 
-func (b *Backend) Validate(act transaction.Action, current *state.SystemState) error {
-	if act.Type != transaction.ActionModifyConfig {
-		return fmt.Errorf("config: unsupported action type %s", act.Type)
-	}
-	if act.Target == "" {
-		return fmt.Errorf("config: target path is empty")
-	}
-	if !filepath.IsAbs(act.Target) {
-		return fmt.Errorf("config: target must be an absolute path, got %s", act.Target)
-	}
-	if act.Params == nil || act.Params["content"] == "" {
-		return fmt.Errorf("config: content parameter is required")
-	}
-	return nil
-}
-
-func (b *Backend) Plan(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
+func (b *Backend) NewAction(act transaction.Action) (transaction.ActionHandler, error) {
 	if act.Type != transaction.ActionModifyConfig {
 		return nil, fmt.Errorf("config: unsupported action type %s", act.Type)
 	}
-	path := act.Target
-	paramContent := act.Params["content"]
-	mode := parseMode(act.Params["mode"])
-	operation := act.Params["operation"]
-	if operation == "" {
-		operation = "replace"
-	}
-
-	var currentContent []byte
-	if existing, ok := current.Configs[path]; ok {
-		currentContent = existing.Content
-	}
-
-	finalContent, err := computeContent(currentContent, []byte(paramContent), operation)
-	if err != nil {
-		return nil, fmt.Errorf("config: %w", err)
-	}
-
-	hash := sha256.Sum256(finalContent)
-	next := copyState(current)
-	if next.Configs == nil {
-		next.Configs = make(map[string]state.ConfigFileState)
-	}
-	next.Configs[path] = state.ConfigFileState{
-		Path:     path,
-		Content:  finalContent,
-		Checksum: fmt.Sprintf("%x", hash),
-		Mode:     mode,
-	}
-	return next, nil
-}
-
-func (b *Backend) Apply(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
-	if act.Type != transaction.ActionModifyConfig {
-		return nil, fmt.Errorf("config: unsupported action type %s", act.Type)
-	}
-
-	path := act.Target
-	paramContent := act.Params["content"]
-	mode := parseMode(act.Params["mode"])
-	operation := act.Params["operation"]
-	if operation == "" {
-		operation = "replace"
-	}
-	expectedChecksum := act.Params["expected_checksum"]
-
-	var currentContent []byte
-	currentExists := false
-
-	if !b.simulate && runtime.GOOS == "linux" {
-		var err error
-		currentContent, err = os.ReadFile(path)
-		currentExists = err == nil
-	} else {
-		if existing, ok := current.Configs[path]; ok {
-			currentContent = existing.Content
-			currentExists = true
-		}
-	}
-
-	if expectedChecksum != "" && currentExists {
-		if err := b.checkConflict(path, currentContent, expectedChecksum); err != nil {
-			return nil, fmt.Errorf("config: %w", err)
-		}
-	}
-
-	finalContent, err := computeContent(currentContent, []byte(paramContent), operation)
-	if err != nil {
-		return nil, fmt.Errorf("config: %w", err)
-	}
-
-	if !b.simulate && runtime.GOOS == "linux" {
-		var backupContent []byte
-		if currentExists {
-			backupContent = currentContent
-		}
-		b.storeBackup(path, backupContent)
-		if currentExists {
-			if err := b.backupFile(path, currentContent); err != nil {
-				return nil, fmt.Errorf("config: backup failed: %w", err)
-			}
-		}
-
-		if err := atomicWriteFile(path, finalContent, mode); err != nil {
-			return nil, fmt.Errorf("config: write %s: %w", path, err)
-		}
-		log.Info("config written", "path", path, "operation", operation, "bytes", len(finalContent), "hash", fmt.Sprintf("%x", sha256.Sum256(finalContent)))
-	} else {
-		var backupContent []byte
-		if currentExists {
-			backupContent = currentContent
-		}
-		b.storeBackup(path, backupContent)
-		b.simulateApply(path, string(finalContent))
-	}
-
-	hash := sha256.Sum256(finalContent)
-	next := copyState(current)
-	if next.Configs == nil {
-		next.Configs = make(map[string]state.ConfigFileState)
-	}
-	next.Configs[path] = state.ConfigFileState{
-		Path:     path,
-		Content:  finalContent,
-		Checksum: fmt.Sprintf("%x", hash),
-		Mode:     mode,
-	}
-	return next, nil
+	return &modifyConfigAction{
+		BaseAction: transaction.BaseAction{ActType: act.Type, ActTarget: act.Target, Params: act.Params},
+		b:          b,
+	}, nil
 }
 
 func computeContent(current, param []byte, operation string) ([]byte, error) {
@@ -210,44 +90,6 @@ func computeContent(current, param []byte, operation string) ([]byte, error) {
 	}
 }
 
-func (b *Backend) Revert(current *state.SystemState, act transaction.Action) (*state.SystemState, error) {
-	if act.Type != transaction.ActionModifyConfig {
-		return nil, fmt.Errorf("config: unsupported action type %s", act.Type)
-	}
-
-	path := act.Target
-
-	backupContent, err := b.readBackup(path)
-	if err != nil {
-		return nil, fmt.Errorf("config revert: %w", err)
-	}
-
-	if !b.simulate && runtime.GOOS == "linux" {
-		if err := b.restoreFile(path); err != nil {
-			return nil, fmt.Errorf("config revert: %w", err)
-		}
-	} else {
-		b.simulateRevert(path)
-	}
-
-	hash := sha256.Sum256(backupContent)
-	var mode os.FileMode = 0644
-	if existing, ok := current.Configs[path]; ok {
-		mode = existing.Mode
-	}
-
-	next := copyState(current)
-	if next.Configs == nil {
-		next.Configs = make(map[string]state.ConfigFileState)
-	}
-	next.Configs[path] = state.ConfigFileState{
-		Path:     path,
-		Content:  backupContent,
-		Checksum: fmt.Sprintf("%x", hash),
-		Mode:     mode,
-	}
-	return next, nil
-}
 
 func (b *Backend) storeBackup(path string, content []byte) {
 	b.mu.Lock()

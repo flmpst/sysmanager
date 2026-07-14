@@ -6,6 +6,53 @@ import (
 	"codeberg.org/flmp/sysmanager/libsyscore/state"
 )
 
+type mockHandler struct {
+	action Action
+}
+
+func (h *mockHandler) Type() ActionType    { return h.action.Type }
+func (h *mockHandler) Target() string      { return h.action.Target }
+func (h *mockHandler) Description() string { return string(h.action.Type) + ":" + h.action.Target }
+
+func (h *mockHandler) Validate(current *state.SystemState) error {
+	return nil
+}
+
+func (h *mockHandler) Plan(current *state.SystemState) (*state.SystemState, error) {
+	return h.Apply(current)
+}
+
+func (h *mockHandler) Apply(current *state.SystemState) (*state.SystemState, error) {
+	next := copyStateForTest(current)
+	if h.action.Type == ActionInstall {
+		if next.Packages == nil {
+			next.Packages = make(map[string]state.PackageState)
+		}
+		next.Packages[h.action.Target] = state.PackageState{Name: h.action.Target, Version: "1.0", Source: state.SourceOfficial}
+	}
+	if h.action.Type == ActionRemove {
+		delete(next.Packages, h.action.Target)
+	}
+	return next, nil
+}
+
+func (h *mockHandler) Revert(current *state.SystemState) (*state.SystemState, error) {
+	if h.action.Type == ActionInstall {
+		next := copyStateForTest(current)
+		delete(next.Packages, h.action.Target)
+		return next, nil
+	}
+	if h.action.Type == ActionRemove {
+		next := copyStateForTest(current)
+		if next.Packages == nil {
+			next.Packages = make(map[string]state.PackageState)
+		}
+		next.Packages[h.action.Target] = state.PackageState{Name: h.action.Target, Version: "1.0", Source: state.SourceOfficial}
+		return next, nil
+	}
+	return current, nil
+}
+
 type mockBackend struct{}
 
 func (m *mockBackend) Name() string { return "mock" }
@@ -16,43 +63,8 @@ func (m *mockBackend) CanHandle(act Action) bool {
 		act.Type == ActionModifyConfig
 }
 
-func (m *mockBackend) Validate(act Action, current *state.SystemState) error {
-	return nil
-}
-
-func (m *mockBackend) Plan(current *state.SystemState, act Action) (*state.SystemState, error) {
-	return m.Apply(current, act)
-}
-
-func (m *mockBackend) Apply(current *state.SystemState, act Action) (*state.SystemState, error) {
-	next := copyStateForTest(current)
-	if act.Type == ActionInstall {
-		if next.Packages == nil {
-			next.Packages = make(map[string]state.PackageState)
-		}
-		next.Packages[act.Target] = state.PackageState{Name: act.Target, Version: "1.0", Source: state.SourceOfficial}
-	}
-	if act.Type == ActionRemove {
-		delete(next.Packages, act.Target)
-	}
-	return next, nil
-}
-
-func (m *mockBackend) Revert(current *state.SystemState, act Action) (*state.SystemState, error) {
-	if act.Type == ActionInstall {
-		next := copyStateForTest(current)
-		delete(next.Packages, act.Target)
-		return next, nil
-	}
-	if act.Type == ActionRemove {
-		next := copyStateForTest(current)
-		if next.Packages == nil {
-			next.Packages = make(map[string]state.PackageState)
-		}
-		next.Packages[act.Target] = state.PackageState{Name: act.Target, Version: "1.0", Source: state.SourceOfficial}
-		return next, nil
-	}
-	return current, nil
+func (m *mockBackend) NewAction(action Action) (ActionHandler, error) {
+	return &mockHandler{action: action}, nil
 }
 
 func copyStateForTest(s *state.SystemState) *state.SystemState {
