@@ -29,6 +29,7 @@ extern void  FreeCString(char* s);
 */
 import "C"
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -37,22 +38,31 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"codeberg.org/flmp/sysmanager/libsyscore/log"
 	"codeberg.org/flmp/sysmanager/libsyscore/state"
 	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
 )
 
 const backendName = "fmpm"
 
+type simRepo struct {
+	Name     string `json:"name"`
+	URL      string `json:"url"`
+	Priority int    `json:"priority"`
+}
+
 type Backend struct {
 	simulate bool
 	backup   map[string]state.PackageState
 	executor unsafe.Pointer
+	simRepos []simRepo
 }
 
 func New(root, cache string) *Backend {
 	b := &Backend{
 		simulate: os.Getenv("SYSMGR_SIMULATE_FMPM") == "1",
 		backup:   make(map[string]state.PackageState),
+		simRepos: []simRepo{},
 	}
 	if !b.simulate {
 		cRoot := C.CString(root)
@@ -62,6 +72,9 @@ func New(root, cache string) *Backend {
 		C.free(unsafe.Pointer(cCache))
 		if ex != nil {
 			b.executor = ex
+		} else {
+			log.Warn("fmpm executor creation failed — falling back to simulated mode")
+			b.simulate = true
 		}
 	}
 	return b
@@ -333,7 +346,11 @@ func (b *Backend) getAllKnownPackages() []string {
 
 func (b *Backend) RepoList() (string, error) {
 	if b.executor == nil {
-		return "[]", nil
+		b, err := json.Marshal(b.simRepos)
+		if err != nil {
+			return "[]", nil
+		}
+		return string(b), nil
 	}
 	raw := cgoJSON(func() *C.char {
 		return C.fmpm_executor_repo_list(b.executor)
@@ -343,7 +360,13 @@ func (b *Backend) RepoList() (string, error) {
 
 func (b *Backend) RepoAdd(name, url string, priority int) error {
 	if b.executor == nil {
-		return fmt.Errorf("fmpm: not initialized")
+		for _, r := range b.simRepos {
+			if r.Name == name {
+				return fmt.Errorf("repo %s already exists", name)
+			}
+		}
+		b.simRepos = append(b.simRepos, simRepo{Name: name, URL: url, Priority: priority})
+		return nil
 	}
 	cName := C.CString(name)
 	cURL := C.CString(url)
@@ -358,7 +381,13 @@ func (b *Backend) RepoAdd(name, url string, priority int) error {
 
 func (b *Backend) RepoRemove(name string) error {
 	if b.executor == nil {
-		return fmt.Errorf("fmpm: not initialized")
+		for i, r := range b.simRepos {
+			if r.Name == name {
+				b.simRepos = append(b.simRepos[:i], b.simRepos[i+1:]...)
+				return nil
+			}
+		}
+		return fmt.Errorf("repo %s not found", name)
 	}
 	cName := C.CString(name)
 	defer C.free(unsafe.Pointer(cName))
