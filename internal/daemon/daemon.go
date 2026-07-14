@@ -6,14 +6,13 @@ import (
 	"path/filepath"
 
 	"github.com/godbus/dbus/v5"
-	_ "codeberg.org/flmp/sysmanager/internal/backend/config"   // init() registers module
-	_ "codeberg.org/flmp/sysmanager/internal/backend/fmpm"      // init() registers module
-	_ "codeberg.org/flmp/sysmanager/internal/backend/service"   // init() registers module
+	"codeberg.org/flmp/sysmanager/internal/backend/config"
+	"codeberg.org/flmp/sysmanager/internal/backend/fmpm"
+	"codeberg.org/flmp/sysmanager/internal/backend/service"
 	"codeberg.org/flmp/sysmanager/libsyscore/auth"
 	"codeberg.org/flmp/sysmanager/libsyscore/extension"
 	"codeberg.org/flmp/sysmanager/libsyscore/hardware"
 	"codeberg.org/flmp/sysmanager/libsyscore/log"
-	"codeberg.org/flmp/sysmanager/libsyscore/state"
 	"codeberg.org/flmp/sysmanager/libsyscore/restore"
 	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
 )
@@ -32,16 +31,19 @@ const (
 )
 
 type Daemon struct {
-	busMode      BusMode
-	conn         *dbus.Conn
-	manager      *transaction.Manager
-	journal      *transaction.Journal
-	authorizer   auth.Authorizer
-	simulate     bool
-	backends     map[string]transaction.Backend
-	snapMgr      *restore.Manager
-	hwBackend    *hardware.LinuxBackend
-	modules      []extension.Module
+	busMode    BusMode
+	conn       *dbus.Conn
+	manager    *transaction.Manager
+	journal    *transaction.Journal
+	authorizer auth.Authorizer
+	simulate   bool
+	backends   map[string]transaction.Backend
+	fmpmB      *fmpm.Backend
+	configB    *config.Backend
+	svcB       *service.Backend
+	snapMgr    *restore.Manager
+	hwBackend  *hardware.LinuxBackend
+	modules    []extension.Module
 }
 
 func New(mode BusMode) (*Daemon, error) {
@@ -100,6 +102,10 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 	snapMgr := restore.NewManager(snapDir, simulate)
 	hwBackend := hardware.New()
 
+	fmpmB := backends["package"].(*fmpm.Backend)
+	configB := backends["config"].(*config.Backend)
+	svcB := backends["service"].(*service.Backend)
+
 	return &Daemon{
 		busMode:    mode,
 		conn:       conn,
@@ -108,6 +114,9 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 		authorizer: authorizer,
 		simulate:   simulate,
 		backends:   backends,
+		fmpmB:      fmpmB,
+		configB:    configB,
+		svcB:       svcB,
 		snapMgr:    snapMgr,
 		hwBackend:  hwBackend,
 		modules:    extension.GetAll(),
@@ -192,52 +201,4 @@ func (d *Daemon) checkAuth(method, target string) *dbus.Error {
 	return nil
 }
 
-// svcBackendFor returns the service backend with concrete type.
-func (d *Daemon) svcBackendFor() interface {
-	ListServices() ([]state.ServiceState, error)
-} {
-	if b, ok := d.backends["service"]; ok {
-		return b.(interface {
-			ListServices() ([]state.ServiceState, error)
-		})
-	}
-	return nil
-}
 
-// configBackendFor returns the config backend with concrete type.
-func (d *Daemon) configBackendFor() interface {
-	ReadConfig(path string) (string, error)
-} {
-	if b, ok := d.backends["config"]; ok {
-		return b.(interface {
-			ReadConfig(path string) (string, error)
-		})
-	}
-	return nil
-}
-
-// fmpmBackendFor returns the fmpm backend with concrete type.
-func (d *Daemon) fmpmBackendFor() interface {
-	SearchPackages(query string) ([]state.PackageState, error)
-	SuggestPackages(name string) []string
-	IsKnown(name string) bool
-	PackageInfo(name string) (state.PackageState, error)
-	RepoList() (string, error)
-	RepoAdd(name, url string, priority int) error
-	RepoRemove(name string) error
-	RepoSync() error
-} {
-	if b, ok := d.backends["package"]; ok {
-		return b.(interface {
-			SearchPackages(query string) ([]state.PackageState, error)
-			SuggestPackages(name string) []string
-			IsKnown(name string) bool
-			PackageInfo(name string) (state.PackageState, error)
-			RepoList() (string, error)
-			RepoAdd(name, url string, priority int) error
-			RepoRemove(name string) error
-			RepoSync() error
-		})
-	}
-	return nil
-}
