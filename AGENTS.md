@@ -59,11 +59,73 @@ go vet ./...
 - **GUI never runs as root** — GUI → DBus → sysmanagerd (root)
 - **Daemon has no desktop dependencies** — KCM/CLI are separate consumers of the same DBus API
 - **All system changes are transactions** — use `libsyscore/transaction` with preview + commit + rollback
-- **Modules are the unit of extension** — each module implements `Module` interface, registered at compile time (future: `.so` plugins)
-- **State model is central** — `libsyscore/state` defines the system state; diff/merge/conflict detection lives there
+- **Modules are the unit of extension** — each module implements `Module` interface, registered at compile time (future: JSON-RPC)
+- **Core doesn't know about extension internals** — `Registry` is the only bridge; providers are swappable
 - **Don't reinvent the wheel** — wrap NetworkManager, KScreen, systemd-logind etc. instead of replacing them
+- **Extension isolation** — external extensions communicate over Unix Socket, not dlopen
 
-## Module interface (long-term target)
+## Extension architecture
+
+Extensions will be supported via **providers**, not a single mechanism. Core only knows:
+
+```go
+type ExtensionProvider interface {
+    List() []Extension
+}
+```
+
+Built-in extensions (compile-time `init()`), RPC extensions (JSON-RPC over Unix Socket),
+and future DBus-discovered extensions all implement the same `Extension` interface.
+
+```text
+CLI / GUI
+    │
+  DBus
+    │
+ sysmgr (core)
+    │
+ Registry
+    │
+ ┌────┴────┐
+Builtin   RPC Provider
+Provider     │
+         /usr/lib/sysmanager/extensions/network/
+         /usr/lib/sysmanager/extensions/boot/
+         /usr/lib/sysmanager/extensions/podman/
+```
+
+**Extension = separate process** (not Go `plugin`). Communication is JSON-RPC 2.0 over Unix Socket.
+
+Benefits:
+- Crash isolation — extension panic doesn't kill sysmgr
+- Language-agnostic — Go, Rust, Python, C++ all work
+- Per-extension sandboxing via systemd (CAP_NET_ADMIN per socket, PrivateTmp, etc.)
+- True hot-plug: `systemctl start sysmanager-network` → page appears
+
+### JSON-RPC protocol (inspired by LSP)
+
+```
+sysmgr ↔ network-extension over /run/sysmanager/ext/network.sock
+```
+
+Handshake:
+```json
+{"jsonrpc":"2.0","id":1,"method":"Initialize","params":{}}
+→ {"id":"network","version":"1.0","commands":["connect","disconnect"],"pages":["network"]}
+```
+
+Pages:
+```json
+{"jsonrpc":"2.0","id":2,"method":"GetPages","params":{}}
+→ [{"id":"network","title":"Network"}]
+```
+
+Invoke:
+```json
+{"jsonrpc":"2.0","id":3,"method":"Invoke","params":{"page":"network","action":"connect","args":{}}}
+```
+
+## Module interface (compile-time builtin)
 
 ```go
 type Module interface {
@@ -76,9 +138,8 @@ type Module interface {
 ```
 
 Modules live in `modules/<name>/` and register themselves at compile time via `init()`.
-Long-term goal: load from `/usr/lib/sysmanager/modules/*.so` at daemon startup.
-This architecture means network, display, user, storage, docker — all are just modules.
-SysManager core only orchestrates.
+The same interface will later be served over JSON-RPC by external extensions.
+SysManager core only orchestrates — it doesn't know how network works.
 
 ## Module tiers
 
@@ -95,6 +156,14 @@ SysManager core only orchestrates.
   - `user` → `systemsettings kcm_users` / `gnome-control-center user-accounts`
 
 `LaunchModule` is a new action type: the daemon returns which KCM/GNOME module to open; the GUI calls `Open()`, the CLI prints a hint.
+
+## Extension rollout plan
+
+| Phase | What | How |
+|-------|------|-----|
+| **1.0** | Compile-time only | All extensions via `init()` registration |
+| **1.1** | Provider abstraction | Pull `ExtensionProvider` out of Registry; built-in becomes one provider |
+| **2.0** | External RPC | Load external extensions from `/usr/lib/sysmanager/extensions/*/` over Unix Socket |
 
 ## System Overview
 
