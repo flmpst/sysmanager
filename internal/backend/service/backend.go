@@ -158,7 +158,7 @@ func applyWithPlan(a transaction.ActionHandler, b *Backend, current *state.Syste
 	if err := b.systemctl(a.Target(), sysAction); err != nil {
 		return nil, err
 	}
-	if sysAction == "start" || sysAction == "stop" {
+	if !b.simulate && (sysAction == "start" || sysAction == "stop") {
 		if running, err := isRunning(a.Target()); err == nil {
 			s := planned.Services[a.Target()]
 			s.Running = running

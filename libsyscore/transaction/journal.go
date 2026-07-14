@@ -113,10 +113,10 @@ func (j *Journal) Save(tx *Transaction) error {
 		afterJSON = &s
 	}
 
-	created := tx.CreatedAt.Format(time.RFC3339)
+	created := tx.CreatedAt.Format(time.RFC3339Nano)
 	var committed *string
 	if tx.CommittedAt != nil {
-		c := tx.CommittedAt.Format(time.RFC3339)
+		c := tx.CommittedAt.Format(time.RFC3339Nano)
 		committed = &c
 	}
 
