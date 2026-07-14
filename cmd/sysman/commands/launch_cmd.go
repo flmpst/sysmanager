@@ -26,3 +26,13 @@ func handleUserOpen(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	fmt.Fprintf(os.Stderr, "  launching: %s\n", cmd)
 	fmt.Println(cmd)
 }
+
+func handleBootOpen(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	var cmd string
+	err := dbusCall(obj, "LaunchModule", "boot").Store(&cmd)
+	if err != nil {
+		Fatal("error: %v", err)
+	}
+	fmt.Fprintf(os.Stderr, "  launching: %s\n", cmd)
+	fmt.Println(cmd)
+}

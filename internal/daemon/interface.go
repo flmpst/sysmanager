@@ -474,6 +474,8 @@ var launchModules = map[string]string{
 	"display_fallback": "gnome-control-center display",
 	"user":     "systemsettings kcm_users",
 	"user_fallback": "gnome-control-center user-accounts",
+	"boot":     "kcmshell6 kcm_splash_screen",
+	"boot_fallback": "gnome-control-center boot",
 	"network":  "kcmshell6 kcm_networkmanagement",
 	"network_fallback": "gnome-control-center network",
 }

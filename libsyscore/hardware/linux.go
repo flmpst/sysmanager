@@ -52,8 +52,8 @@ func (b *LinuxBackend) detectSystem() state.SystemInfo {
 	if h, err := os.Hostname(); err == nil {
 		info.Hostname = h
 	}
-	if d, err := os.ReadFile("/proc/version"); err == nil {
-		info.Kernel = strings.TrimSpace(strings.SplitN(string(d), " ", 3)[2])
+	if d, err := os.ReadFile("/proc/sys/kernel/osrelease"); err == nil {
+		info.Kernel = strings.TrimSpace(string(d))
 	}
 	if d, err := os.ReadFile("/etc/os-release"); err == nil {
 		for _, line := range strings.Split(string(d), "\n") {

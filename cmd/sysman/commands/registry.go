@@ -112,6 +112,11 @@ var tree = []Command{
 		Handler:     handleUserOpen,
 	},
 	{
+		Name:        "boot",
+		Description: "Open bootloader settings",
+		Handler:     handleBootOpen,
+	},
+	{
 		Name:        "rollback",
 		Description: "Rollback a committed transaction",
 		Handler:     handleTopRollback,
