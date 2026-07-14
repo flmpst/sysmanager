@@ -3,6 +3,8 @@ package commands
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"strings"
 
 	"github.com/godbus/dbus/v5"
 )
@@ -13,13 +15,23 @@ type systemCheck struct {
 	detail string
 }
 
+type sysInfo struct {
+	Hostname  string `json:"hostname,omitempty"`
+	Kernel    string `json:"kernel,omitempty"`
+	OS        string `json:"os,omitempty"`
+	OSVersion string `json:"os_version,omitempty"`
+	Arch      string `json:"arch,omitempty"`
+}
+
 type hwEntry struct {
-	GPU            []hwDevice `json:"gpu,omitempty"`
-	Network        []hwDevice `json:"network,omitempty"`
-	Audio          []hwDevice `json:"audio,omitempty"`
-	CPU            *cpuEntry  `json:"cpu,omitempty"`
-	Memory         *memEntry  `json:"memory,omitempty"`
-	VirtualMachine bool       `json:"virtual_machine,omitempty"`
+	System         sysInfo        `json:"system,omitempty"`
+	GPU            []hwDevice    `json:"gpu,omitempty"`
+	Network        []hwDevice    `json:"network,omitempty"`
+	Audio          []hwDevice    `json:"audio,omitempty"`
+	CPU            *cpuEntry     `json:"cpu,omitempty"`
+	Memory         *memEntry     `json:"memory,omitempty"`
+	Filesystems    []fsEntry     `json:"filesystems,omitempty"`
+	VirtualMachine bool          `json:"virtual_machine,omitempty"`
 }
 
 type hwDevice struct {
@@ -40,6 +52,93 @@ type memEntry struct {
 	AvailKB int64 `json:"avail_kb,omitempty"`
 }
 
+type fsEntry struct {
+	MountPoint string `json:"mount_point"`
+	Device     string `json:"device,omitempty"`
+	FSType     string `json:"fs_type,omitempty"`
+	TotalBytes int64  `json:"total_bytes,omitempty"`
+	AvailBytes int64  `json:"avail_bytes,omitempty"`
+}
+
+func handleSystemOverview(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	var raw string
+	err := dbusCall(obj, "SystemStatus").Store(&raw)
+	if err != nil {
+		Fatal("error: %v", err)
+	}
+	var hw hwEntry
+	if err := json.Unmarshal([]byte(raw), &hw); err != nil {
+		Fatal("error: %v", err)
+	}
+
+	fmt.Println(strings.Repeat("─", 50))
+	fmt.Printf("  %-16s %s\n", "Hostname", hw.System.Hostname)
+	if hw.System.OS != "" {
+		fmt.Printf("  %-16s %s %s\n", "OS", hw.System.OS, hw.System.OSVersion)
+	}
+	fmt.Printf("  %-16s %s\n", "Kernel", hw.System.Kernel)
+	fmt.Printf("  %-16s %s\n", "Architecture", hw.System.Arch)
+	if hw.VirtualMachine {
+		fmt.Printf("  %-16s yes\n", "VM")
+	}
+
+	if hw.CPU != nil {
+		fmt.Printf("  %-16s %s\n", "CPU", hw.CPU.Model)
+		fmt.Printf("  %-16s %d cores / %d threads\n", "Cores", hw.CPU.Cores, hw.CPU.Threads)
+	}
+
+	if hw.Memory != nil {
+		totalMB := float64(hw.Memory.TotalKB) / 1024
+		availMB := float64(hw.Memory.AvailKB) / 1024
+		fmt.Printf("  %-16s %.0f MB total / %.0f MB free\n", "Memory", totalMB, availMB)
+	}
+
+	for _, dev := range hw.GPU {
+		fmt.Printf("  %-16s %s\n", "GPU", dev.Model)
+	}
+
+	for _, fs := range hw.Filesystems {
+		total := bytesHuman(fs.TotalBytes)
+		avail := bytesHuman(fs.AvailBytes)
+		fmt.Printf("  %-16s %s  %s  %s\n", "FS", fs.MountPoint, fs.FSType, total+" / "+avail+" free")
+	}
+
+	for _, dev := range hw.Network {
+		fmt.Printf("  %-16s %s\n", "Network", dev.Model)
+	}
+
+	// services count from last state
+	var svcRaw string
+	if err := dbusCall(obj, "ListServices").Store(&svcRaw); err == nil {
+		var svcs []struct{ Name string }
+		json.Unmarshal([]byte(svcRaw), &svcs)
+		fmt.Printf("  %-16s %d tracked\n", "Services", len(svcs))
+	}
+
+	// snapshot count
+	var snapRaw string
+	if err := dbusCall(obj, "ListSnapshots").Store(&snapRaw); err == nil {
+		var snaps []struct{ ID string }
+		json.Unmarshal([]byte(snapRaw), &snaps)
+		fmt.Printf("  %-16s %d\n", "Snapshots", len(snaps))
+	}
+
+	fmt.Println(strings.Repeat("─", 50))
+}
+
+func bytesHuman(b int64) string {
+	if b < 1024 {
+		return fmt.Sprintf("%dB", b)
+	}
+	if b < 1024*1024 {
+		return fmt.Sprintf("%.0fKB", float64(b)/1024)
+	}
+	if b < 1024*1024*1024 {
+		return fmt.Sprintf("%.0fMB", float64(b)/(1024*1024))
+	}
+	return fmt.Sprintf("%.1fGB", float64(b)/(1024*1024*1024))
+}
+
 func handleSystemStatus(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	var raw string
 	err := dbusCall(obj, "SystemStatus").Store(&raw)
@@ -51,8 +150,13 @@ func handleSystemStatus(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 		Fatal("error: %v", err)
 	}
 
+	fmt.Fprintf(os.Stderr, "  run 'sysman system overview' for the full dashboard\n\n")
+
 	if hw.VirtualMachine {
 		fmt.Printf("  VM:         yes\n")
+	}
+	if hw.System.Kernel != "" {
+		fmt.Printf("  Kernel:     %s\n", hw.System.Kernel)
 	}
 
 	if hw.CPU != nil {

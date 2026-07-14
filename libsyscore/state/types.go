@@ -61,12 +61,30 @@ type MemoryInfo struct {
 	AvailKB  int64 `json:"avail_kb,omitempty"`
 }
 
+type SystemInfo struct {
+	Hostname string `json:"hostname,omitempty"`
+	Kernel   string `json:"kernel,omitempty"`
+	OS       string `json:"os,omitempty"`
+	OSVersion string `json:"os_version,omitempty"`
+	Arch     string `json:"arch,omitempty"`
+}
+
+type FilesystemInfo struct {
+	MountPoint string `json:"mount_point"`
+	Device     string `json:"device,omitempty"`
+	FSType     string `json:"fs_type,omitempty"`
+	TotalBytes int64  `json:"total_bytes,omitempty"`
+	AvailBytes int64  `json:"avail_bytes,omitempty"`
+}
+
 type HardwareState struct {
+	System         SystemInfo        `json:"system,omitempty"`
 	GPU            []HardwareDevice `json:"gpu,omitempty"`
 	Network        []HardwareDevice `json:"network,omitempty"`
 	Audio          []HardwareDevice `json:"audio,omitempty"`
 	CPU            *CPUInfo         `json:"cpu,omitempty"`
 	Memory         *MemoryInfo      `json:"memory,omitempty"`
+	Filesystems    []FilesystemInfo `json:"filesystems,omitempty"`
 	VirtualMachine bool             `json:"virtual_machine,omitempty"`
 }
 

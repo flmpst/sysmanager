@@ -102,6 +102,16 @@ var tree = []Command{
 		},
 	},
 	{
+		Name:        "display",
+		Description: "Open display settings",
+		Handler:     handleDisplayOpen,
+	},
+	{
+		Name:        "user",
+		Description: "Open user accounts settings",
+		Handler:     handleUserOpen,
+	},
+	{
 		Name:        "rollback",
 		Description: "Rollback a committed transaction",
 		Handler:     handleTopRollback,

@@ -17,6 +17,7 @@ func init() {
 			Description: "System diagnostics",
 			Subcommands: []Command{
 				{Name: "status", Description: "System hardware overview", Handler: handleSystemStatus},
+				{Name: "overview", Description: "System overview dashboard", Handler: handleSystemOverview},
 				{Name: "doctor", Description: "Run system diagnostics", Handler: handleSystemDoctor},
 				{Name: "repair", Description: "Attempt system repair", Handler: handleSystemRepair},
 			},

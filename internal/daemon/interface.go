@@ -338,10 +338,12 @@ func (d *Daemon) SystemStatus() (string, *dbus.Error) {
 	if err != nil {
 		hw = &state.HardwareState{}
 	}
-	// merge with committed state hardware
 	txState := d.manager.LastState()
 	if txState != nil {
 		hw2 := txState.Hardware
+		if hw2.System.Hostname != "" {
+			hw.System = hw2.System
+		}
 		if len(hw2.GPU) > 0 {
 			hw.GPU = hw2.GPU
 		}
@@ -356,6 +358,9 @@ func (d *Daemon) SystemStatus() (string, *dbus.Error) {
 		}
 		if hw2.Memory != nil {
 			hw.Memory = hw2.Memory
+		}
+		if len(hw2.Filesystems) > 0 {
+			hw.Filesystems = hw2.Filesystems
 		}
 	}
 	b, jErr := json.MarshalIndent(hw, "", "  ")
@@ -462,4 +467,27 @@ func (d *Daemon) RepoSync() *dbus.Error {
 	}
 	log.Info("repos synced")
 	return nil
+}
+
+var launchModules = map[string]string{
+	"display":  "kcmshell6 kcm_kscreen",
+	"display_fallback": "gnome-control-center display",
+	"user":     "systemsettings kcm_users",
+	"user_fallback": "gnome-control-center user-accounts",
+	"network":  "kcmshell6 kcm_networkmanagement",
+	"network_fallback": "gnome-control-center network",
+}
+
+func (d *Daemon) LaunchModule(name string) (string, *dbus.Error) {
+	if err := d.checkAuth("LaunchModule", name); err != nil {
+		return "", err
+	}
+	if cmd, ok := launchModules[name]; ok {
+		log.Info("launch module", "module", name, "command", cmd)
+		return cmd, nil
+	}
+	if cmd, ok := launchModules[name+"_fallback"]; ok {
+		return cmd, nil
+	}
+	return "", dbus.MakeFailedError(fmt.Errorf("unknown module: %s", name))
 }

@@ -9,9 +9,18 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 
 	"codeberg.org/flmp/sysmanager/libsyscore/state"
 )
+
+func statfs(path string) (*syscall.Statfs_t, error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(path, &st); err != nil {
+		return nil, err
+	}
+	return &st, nil
+}
 
 type LinuxBackend struct{}
 
@@ -27,13 +36,78 @@ func (b *LinuxBackend) Detect() (*state.HardwareState, error) {
 	mem := b.detectMemory()
 
 	return &state.HardwareState{
+		System:         b.detectSystem(),
 		GPU:            gpu,
 		Network:        net,
 		Audio:          audio,
 		CPU:            cpu,
 		Memory:         mem,
+		Filesystems:    b.detectFilesystems(),
 		VirtualMachine: b.detectVM(),
 	}, nil
+}
+
+func (b *LinuxBackend) detectSystem() state.SystemInfo {
+	info := state.SystemInfo{}
+	if h, err := os.Hostname(); err == nil {
+		info.Hostname = h
+	}
+	if d, err := os.ReadFile("/proc/version"); err == nil {
+		info.Kernel = strings.TrimSpace(strings.SplitN(string(d), " ", 3)[2])
+	}
+	if d, err := os.ReadFile("/etc/os-release"); err == nil {
+		for _, line := range strings.Split(string(d), "\n") {
+			if strings.HasPrefix(line, "PRETTY_NAME=") {
+				info.OS = strings.Trim(strings.TrimPrefix(line, "PRETTY_NAME="), "\"")
+			}
+			if strings.HasPrefix(line, "VERSION_ID=") {
+				info.OSVersion = strings.Trim(strings.TrimPrefix(line, "VERSION_ID="), "\"")
+			}
+		}
+	}
+	info.Arch = runtime.GOARCH
+	return info
+}
+
+func (b *LinuxBackend) detectFilesystems() []state.FilesystemInfo {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	f, err := os.Open("/proc/mounts")
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+
+	var fses []state.FilesystemInfo
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		parts := strings.Fields(line)
+		if len(parts) < 3 {
+			continue
+		}
+		dev := parts[0]
+		mnt := parts[1]
+		fsType := parts[2]
+		// skip pseudo filesystems
+		if !strings.HasPrefix(dev, "/") || strings.HasPrefix(mnt, "/sys") || strings.HasPrefix(mnt, "/proc") || strings.HasPrefix(mnt, "/dev") {
+			continue
+		}
+		finfo := state.FilesystemInfo{MountPoint: mnt, Device: dev, FSType: fsType}
+		if stat, err := statfs(mnt); err == nil {
+			finfo.TotalBytes = int64(stat.Blocks * uint64(stat.Bsize))
+			finfo.AvailBytes = int64(stat.Bavail * uint64(stat.Bsize))
+		}
+		fses = append(fses, finfo)
+		if len(fses) >= 8 {
+			break
+		}
+	}
+	return fses
 }
 
 func (b *LinuxBackend) GPU() ([]state.HardwareDevice, error) {
