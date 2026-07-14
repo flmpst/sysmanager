@@ -27,11 +27,12 @@ func (b *LinuxBackend) Detect() (*state.HardwareState, error) {
 	mem := b.detectMemory()
 
 	return &state.HardwareState{
-		GPU:     gpu,
-		Network: net,
-		Audio:   audio,
-		CPU:     cpu,
-		Memory:  mem,
+		GPU:            gpu,
+		Network:        net,
+		Audio:          audio,
+		CPU:            cpu,
+		Memory:         mem,
+		VirtualMachine: b.detectVM(),
 	}, nil
 }
 
@@ -198,6 +199,49 @@ func (b *LinuxBackend) detectCPU() *state.CPUInfo {
 	}
 
 	return info
+}
+
+func (b *LinuxBackend) detectVM() bool {
+	if runtime.GOOS != "linux" {
+		return false
+	}
+
+	// WSL: /proc/version contains "Microsoft"
+	if data, err := os.ReadFile("/proc/version"); err == nil {
+		if strings.Contains(strings.ToLower(string(data)), "microsoft") {
+			return true
+		}
+	}
+
+	// DMI product name
+	if data, err := os.ReadFile("/sys/devices/virtual/dmi/id/product_name"); err == nil {
+		name := strings.ToLower(strings.TrimSpace(string(data)))
+		vmIndicators := []string{"vmware", "virtualbox", "qemu", "kvm", "xen",
+			"virtual machine", "bochs", "hyper-v", "microsoft vista"}
+		for _, ind := range vmIndicators {
+			if strings.Contains(name, ind) {
+				return true
+			}
+		}
+		// if product_name is empty or garbage like "To be filled", treat as possible VM
+	}
+
+	// Hyper-V: /sys/hypervisor/type
+	if data, err := os.ReadFile("/sys/hypervisor/type"); err == nil {
+		if strings.TrimSpace(string(data)) == "xen" {
+			return true
+		}
+		return true // /sys/hypervisor/ exists → hypervisor
+	}
+
+	// /proc/cpuinfo: hypervisor flag
+	if data, err := os.ReadFile("/proc/cpuinfo"); err == nil {
+		if strings.Contains(string(data), "hypervisor") {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (b *LinuxBackend) detectMemory() *state.MemoryInfo {

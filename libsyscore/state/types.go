@@ -62,11 +62,12 @@ type MemoryInfo struct {
 }
 
 type HardwareState struct {
-	GPU     []HardwareDevice `json:"gpu,omitempty"`
-	Network []HardwareDevice `json:"network,omitempty"`
-	Audio   []HardwareDevice `json:"audio,omitempty"`
-	CPU     *CPUInfo         `json:"cpu,omitempty"`
-	Memory  *MemoryInfo      `json:"memory,omitempty"`
+	GPU            []HardwareDevice `json:"gpu,omitempty"`
+	Network        []HardwareDevice `json:"network,omitempty"`
+	Audio          []HardwareDevice `json:"audio,omitempty"`
+	CPU            *CPUInfo         `json:"cpu,omitempty"`
+	Memory         *MemoryInfo      `json:"memory,omitempty"`
+	VirtualMachine bool             `json:"virtual_machine,omitempty"`
 }
 
 type SystemState struct {

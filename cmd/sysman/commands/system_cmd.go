@@ -8,11 +8,12 @@ import (
 )
 
 type hwEntry struct {
-	GPU     []hwDevice `json:"gpu,omitempty"`
-	Network []hwDevice `json:"network,omitempty"`
-	Audio   []hwDevice `json:"audio,omitempty"`
-	CPU     *cpuEntry  `json:"cpu,omitempty"`
-	Memory  *memEntry  `json:"memory,omitempty"`
+	GPU            []hwDevice `json:"gpu,omitempty"`
+	Network        []hwDevice `json:"network,omitempty"`
+	Audio          []hwDevice `json:"audio,omitempty"`
+	CPU            *cpuEntry  `json:"cpu,omitempty"`
+	Memory         *memEntry  `json:"memory,omitempty"`
+	VirtualMachine bool       `json:"virtual_machine,omitempty"`
 }
 
 type hwDevice struct {
@@ -42,6 +43,10 @@ func handleSystemStatus(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	var hw hwEntry
 	if err := json.Unmarshal([]byte(raw), &hw); err != nil {
 		Fatal("error: %v", err)
+	}
+
+	if hw.VirtualMachine {
+		fmt.Printf("  VM:         yes\n")
 	}
 
 	if hw.CPU != nil {
