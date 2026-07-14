@@ -59,13 +59,28 @@ go vet ./...
 - **GUI never runs as root** — GUI → DBus → sysmanagerd (root)
 - **Daemon has no desktop dependencies** — KCM/CLI are separate consumers of the same DBus API
 - **All system changes are transactions** — use `libsyscore/transaction` with preview + commit + rollback
-- **Backends are pluggable** — each module implements `transaction.Backend` or `LaunchModule` interface
+- **Modules are the unit of extension** — each module implements `Module` interface, registered at compile time (future: `.so` plugins)
 - **State model is central** — `libsyscore/state` defines the system state; diff/merge/conflict detection lives there
 - **Don't reinvent the wheel** — wrap NetworkManager, KScreen, systemd-logind etc. instead of replacing them
 
-## Module tiers
+## Module interface (long-term target)
 
-SysManager modules fall into three tiers:
+```go
+type Module interface {
+    Metadata() ModuleMeta           // id, name, icon, category, tier
+    RegisterCLI(reg *CLIRegistry)   // inject CLI commands
+    RegisterDBus(reg *DBusRegistry) // inject DBus methods
+    Diagnose() []Problem            // for system doctor
+    CreatePage() Page               // GUI page (future)
+}
+```
+
+Modules live in `modules/<name>/` and register themselves at compile time via `init()`.
+Long-term goal: load from `/usr/lib/sysmanager/modules/*.so` at daemon startup.
+This architecture means network, display, user, storage, docker — all are just modules.
+SysManager core only orchestrates.
+
+## Module tiers
 
 **Tier 1 — Self-managed (core):** Full transaction support (preview/commit/rollback).
   - `package` (fmpm), `service` (systemd), `config` (files), `snapshot` (btrfs), `transaction`
@@ -122,6 +137,7 @@ If no to all three, it's not the current priority.
 - `internal/backend/config/backend.go`: `Plan`/`Apply`/`Revert`, `ReadConfig`, `CanHandle`
 - `internal/backend/fmpm/backend.go`: `Plan`/`Apply`/`Revert`, `SuggestPackages`, `SearchPackages`, `PackageInfo`, `CanHandle`
 - `libsyscore/transaction/backend.go`: Backend interface with `CanHandle`, `handlerFor`
+- `libsyscore/transaction/action.go`: ActionHandler interface, BaseAction struct
 - `libsyscore/transaction/transaction.go`: `StatusCancelled`, `Cancel()`, `LastState()`, field-level diff via `handlerFor` routing
 - `libsyscore/state/diff.go`: Field-level diff engine
 - `libsyscore/state/types.go`: `ServiceState` with `Masked` and `Description`
