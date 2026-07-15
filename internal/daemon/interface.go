@@ -487,3 +487,23 @@ func (d *Daemon) LaunchModule(name string) (string, *dbus.Error) {
 	}
 	return "", dbus.MakeFailedError(fmt.Errorf("unknown module: %s", name))
 }
+
+func (d *Daemon) CreateService(name, content string) *dbus.Error {
+	if err := d.checkAuth("CreateService", name); err != nil {
+		return err
+	}
+	params, _ := json.Marshal(map[string]string{"content": content})
+
+	txID, txErr := d.BeginTransaction()
+	if txErr != nil {
+		return txErr
+	}
+	if txErr := d.AddAction(txID, "create_service", name, string(params)); txErr != nil {
+		return txErr
+	}
+	if _, txErr := d.Commit(txID); txErr != nil {
+		return dbus.MakeFailedError(fmt.Errorf("commit: %w", txErr))
+	}
+	log.Info("service created via DBus", "name", name)
+	return nil
+}

@@ -38,6 +38,8 @@ func newTestDaemon(t *testing.T) *Daemon {
 		manager:    mgr,
 		journal:    j,
 		authorizer: &auth.AllowAll{},
+		svcB:       svcBackend,
+		configB:    cfgBackend,
 	}
 
 	if err := d.Start(); err != nil {
@@ -53,6 +55,13 @@ func newTestDaemon(t *testing.T) *Daemon {
 	return d
 }
 
+func addService(t *testing.T, d *Daemon, name string) {
+	t.Helper()
+	if err := d.CreateService(name, "[Unit]\nDescription="+name+"\n[Service]\nExecStart=/usr/bin/"+name); err != nil {
+		t.Fatalf("CreateService(%s): %v", name, err)
+	}
+}
+
 func TestDaemonBeginTransaction(t *testing.T) {
 	d := newTestDaemon(t)
 	txID, err := d.BeginTransaction()
@@ -66,6 +75,7 @@ func TestDaemonBeginTransaction(t *testing.T) {
 
 func TestDaemonAddAction(t *testing.T) {
 	d := newTestDaemon(t)
+	addService(t, d, "sshd")
 	txID, _ := d.BeginTransaction()
 
 	err := d.AddAction(txID, "enable", "sshd", "{}")
@@ -120,6 +130,7 @@ func TestDaemonPreview(t *testing.T) {
 
 func TestDaemonCommit(t *testing.T) {
 	d := newTestDaemon(t)
+	addService(t, d, "sshd")
 	txID, _ := d.BeginTransaction()
 	d.AddAction(txID, "enable", "sshd", "{}")
 
@@ -153,6 +164,7 @@ func TestDaemonRollback(t *testing.T) {
 
 func TestDaemonHistory(t *testing.T) {
 	d := newTestDaemon(t)
+	addService(t, d, "sshd")
 	txID, _ := d.BeginTransaction()
 	d.AddAction(txID, "enable", "sshd", "{}")
 	d.Commit(txID)
@@ -173,6 +185,7 @@ func TestDaemonHistory(t *testing.T) {
 
 func TestDaemonFullFlow(t *testing.T) {
 	d := newTestDaemon(t)
+	addService(t, d, "sshd")
 
 	txID, err := d.BeginTransaction()
 	if err != nil {
@@ -226,6 +239,7 @@ func TestDaemonFullFlow(t *testing.T) {
 
 func TestDaemonAddActionNonPendingFails(t *testing.T) {
 	d := newTestDaemon(t)
+	addService(t, d, "sshd")
 	txID, _ := d.BeginTransaction()
 	d.AddAction(txID, "enable", "sshd", "{}")
 	d.Commit(txID)

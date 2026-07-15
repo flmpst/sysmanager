@@ -28,10 +28,19 @@ func newHandler(t *testing.T, b *Backend, act transaction.Action) transaction.Ac
 	return h
 }
 
+func mkState(services ...string) *state.SystemState {
+	s := state.NewSystemState()
+	s.Services = make(map[string]state.ServiceState)
+	for _, name := range services {
+		s.Services[name] = state.ServiceState{Name: name}
+	}
+	return s
+}
+
 func TestBackendValidateEnable(t *testing.T) {
 	b := newBackend(t)
 	h := newHandler(t, b, transaction.Action{Type: transaction.ActionEnable, Target: "sshd"})
-	err := h.Validate(nil)
+	err := h.Validate(mkState("sshd"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -40,7 +49,7 @@ func TestBackendValidateEnable(t *testing.T) {
 func TestBackendValidateEmptyTarget(t *testing.T) {
 	b := newBackend(t)
 	h := newHandler(t, b, transaction.Action{Type: transaction.ActionEnable, Target: ""})
-	err := h.Validate(nil)
+	err := h.Validate(mkState("sshd"))
 	if err == nil {
 		t.Fatal("expected error for empty target")
 	}
@@ -57,7 +66,7 @@ func TestBackendValidateUnsupportedType(t *testing.T) {
 func TestBackendValidateDisable(t *testing.T) {
 	b := newBackend(t)
 	h := newHandler(t, b, transaction.Action{Type: transaction.ActionDisable, Target: "bluetooth"})
-	err := h.Validate(nil)
+	err := h.Validate(mkState("bluetooth"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

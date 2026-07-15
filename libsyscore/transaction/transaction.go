@@ -20,6 +20,7 @@ const (
 	ActionMask         ActionType = "mask"
 	ActionUnmask       ActionType = "unmask"
 	ActionModifyConfig ActionType = "modify_config"
+	ActionCreateService ActionType = "create_service"
 )
 
 type Action struct {

@@ -26,6 +26,7 @@ func init() {
 			Name:        "service",
 			Description: "Service management",
 			Subcommands: []Command{
+				{Name: "create", Description: "Create a systemd service unit", Handler: handleServiceCreate},
 				{Name: "enable", Description: "Enable a service", Handler: runSimple("enable")},
 				{Name: "disable", Description: "Disable a service", Handler: runSimple("disable")},
 				{Name: "start", Description: "Start a service", Handler: runSimple("start")},
@@ -33,7 +34,7 @@ func init() {
 				{Name: "mask", Description: "Mask a service", Handler: runSimple("mask")},
 				{Name: "unmask", Description: "Unmask a service", Handler: runSimple("unmask")},
 				{Name: "status", Description: "Show a single service status", Handler: handleServiceStatus},
-			{Name: "list", Description: "List services", Handler: handleServiceList},
+				{Name: "list", Description: "List services", Handler: handleServiceList},
 			},
 		},
 	)

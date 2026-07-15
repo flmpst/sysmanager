@@ -1,6 +1,7 @@
 package service
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"os/exec"
@@ -11,6 +12,11 @@ import (
 	"codeberg.org/flmp/sysmanager/libsyscore/state"
 	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
 )
+
+func checksum(content string) string {
+	h := sha256.Sum256([]byte(content))
+	return fmt.Sprintf("%x", h)
+}
 
 const backendName = "service"
 
@@ -32,7 +38,8 @@ func (b *Backend) CanHandle(act transaction.Action) bool {
 	switch act.Type {
 	case transaction.ActionEnable, transaction.ActionDisable,
 		transaction.ActionStart, transaction.ActionStop,
-		transaction.ActionMask, transaction.ActionUnmask:
+		transaction.ActionMask, transaction.ActionUnmask,
+		transaction.ActionCreateService:
 		return true
 	}
 	return false
@@ -40,6 +47,8 @@ func (b *Backend) CanHandle(act transaction.Action) bool {
 
 func (b *Backend) NewAction(act transaction.Action) (transaction.ActionHandler, error) {
 	switch act.Type {
+	case transaction.ActionCreateService:
+		return &createAction{serviceAction{BaseAction: base(act), b: b}}, nil
 	case transaction.ActionEnable:
 		return &enableAction{serviceAction{BaseAction: base(act), b: b}}, nil
 	case transaction.ActionDisable:
@@ -63,6 +72,7 @@ type serviceAction struct {
 	b *Backend
 }
 
+type createAction struct{ serviceAction }
 type enableAction struct{ serviceAction }
 type disableAction struct{ serviceAction }
 type startAction struct{ serviceAction }
@@ -70,6 +80,7 @@ type stopAction struct{ serviceAction }
 type maskAction struct{ serviceAction }
 type unmaskAction struct{ serviceAction }
 
+func (a *createAction) Description() string  { return "create " + a.Target() }
 func (a *enableAction) Description() string  { return "enable " + a.Target() }
 func (a *disableAction) Description() string { return "disable " + a.Target() }
 func (a *startAction) Description() string   { return "start " + a.Target() }
@@ -77,42 +88,25 @@ func (a *stopAction) Description() string    { return "stop " + a.Target() }
 func (a *maskAction) Description() string    { return "mask " + a.Target() }
 func (a *unmaskAction) Description() string  { return "unmask " + a.Target() }
 
-func (a *enableAction) Validate(current *state.SystemState) error {
+func validateSvcExists(a transaction.ActionHandler, current *state.SystemState) error {
 	if a.Target() == "" {
 		return fmt.Errorf("service: target name is empty")
 	}
-	return nil
-}
-func (a *disableAction) Validate(current *state.SystemState) error {
-	if a.Target() == "" {
-		return fmt.Errorf("service: target name is empty")
+	if current == nil || current.Services == nil {
+		return fmt.Errorf("service %q not found — use 'sysman service create' first", a.Target())
+	}
+	if _, exists := current.Services[a.Target()]; !exists {
+		return fmt.Errorf("service %q not found — use 'sysman service create' first", a.Target())
 	}
 	return nil
 }
-func (a *startAction) Validate(current *state.SystemState) error {
-	if a.Target() == "" {
-		return fmt.Errorf("service: target name is empty")
-	}
-	return nil
-}
-func (a *stopAction) Validate(current *state.SystemState) error {
-	if a.Target() == "" {
-		return fmt.Errorf("service: target name is empty")
-	}
-	return nil
-}
-func (a *maskAction) Validate(current *state.SystemState) error {
-	if a.Target() == "" {
-		return fmt.Errorf("service: target name is empty")
-	}
-	return nil
-}
-func (a *unmaskAction) Validate(current *state.SystemState) error {
-	if a.Target() == "" {
-		return fmt.Errorf("service: target name is empty")
-	}
-	return nil
-}
+
+func (a *enableAction) Validate(current *state.SystemState) error  { return validateSvcExists(a, current) }
+func (a *disableAction) Validate(current *state.SystemState) error { return validateSvcExists(a, current) }
+func (a *startAction) Validate(current *state.SystemState) error   { return validateSvcExists(a, current) }
+func (a *stopAction) Validate(current *state.SystemState) error    { return validateSvcExists(a, current) }
+func (a *maskAction) Validate(current *state.SystemState) error    { return validateSvcExists(a, current) }
+func (a *unmaskAction) Validate(current *state.SystemState) error  { return validateSvcExists(a, current) }
 
 func (a *enableAction) Plan(current *state.SystemState) (*state.SystemState, error) {
 	return planSet(a.Target(), current, func(s *state.ServiceState) { s.Enabled = true })
@@ -206,6 +200,93 @@ func (a *unmaskAction) Revert(current *state.SystemState) (*state.SystemState, e
 	return applyWithPlan(&maskAction{serviceAction{BaseAction: a.BaseAction, b: a.b}}, a.b, current, "mask")
 }
 
+func unitPath(name string) string {
+	return "/etc/systemd/system/" + name + ".service"
+}
+
+func (a *createAction) Validate(current *state.SystemState) error {
+	if a.Target() == "" {
+		return fmt.Errorf("service: target name is empty")
+	}
+	if a.Params["content"] == "" {
+		return fmt.Errorf("service: unit content is empty")
+	}
+	return nil
+}
+
+func (a *createAction) Plan(current *state.SystemState) (*state.SystemState, error) {
+	next := copyState(current)
+	if next.Services == nil {
+		next.Services = make(map[string]state.ServiceState)
+	}
+	if next.Configs == nil {
+		next.Configs = make(map[string]state.ConfigFileState)
+	}
+	path := unitPath(a.Target())
+	next.Services[a.Target()] = state.ServiceState{
+		Name:    a.Target(),
+		Enabled: false,
+		Running: false,
+	}
+	next.Configs[path] = state.ConfigFileState{
+		Path:     path,
+		Content:  []byte(a.Params["content"]),
+		Checksum: checksum(a.Params["content"]),
+	}
+	return next, nil
+}
+
+func (a *createAction) Apply(current *state.SystemState) (*state.SystemState, error) {
+	content := a.Params["content"]
+	if content == "" {
+		return nil, fmt.Errorf("service: unit content is empty")
+	}
+	path := unitPath(a.Target())
+	if !a.b.simulate {
+		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+			return nil, fmt.Errorf("write unit %s: %w", path, err)
+		}
+		cmd := exec.Command("systemctl", "daemon-reload")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return nil, fmt.Errorf("systemctl daemon-reload: %s: %w", strings.TrimSpace(string(out)), err)
+		}
+	} else {
+		log.Info("service create (simulated)", "name", a.Target(), "path", path)
+	}
+	next := copyState(current)
+	if next.Services == nil {
+		next.Services = make(map[string]state.ServiceState)
+	}
+	if next.Configs == nil {
+		next.Configs = make(map[string]state.ConfigFileState)
+	}
+	next.Services[a.Target()] = state.ServiceState{
+		Name:    a.Target(),
+		Enabled: false,
+		Running: false,
+	}
+	next.Configs[path] = state.ConfigFileState{
+		Path:     path,
+		Content:  []byte(content),
+		Checksum: checksum(content),
+	}
+	return next, nil
+}
+
+func (a *createAction) Revert(current *state.SystemState) (*state.SystemState, error) {
+	path := unitPath(a.Target())
+	if !a.b.simulate {
+		os.Remove(path)
+		exec.Command("systemctl", "daemon-reload").CombinedOutput()
+	} else {
+		log.Info("service remove (simulated)", "path", path)
+	}
+	next := copyState(current)
+	delete(next.Services, a.Target())
+	delete(next.Configs, path)
+	return next, nil
+}
+
 // --- backend helpers (unchanged) ---
 
 func isRunning(unit string) (bool, error) {
@@ -235,6 +316,26 @@ func (b *Backend) systemctl(unit, action string) error {
 }
 
 // --- service listing (unchanged) ---
+
+func (b *Backend) CreateService(name, content string) error {
+	if name == "" {
+		return fmt.Errorf("service: name is empty")
+	}
+	unitPath := "/etc/systemd/system/" + name + ".service"
+	if b.simulate {
+		log.Info("service create (simulated)", "name", name, "path", unitPath)
+		return nil
+	}
+	if err := os.WriteFile(unitPath, []byte(content), 0644); err != nil {
+		return fmt.Errorf("write unit %s: %w", unitPath, err)
+	}
+	cmd := exec.Command("systemctl", "daemon-reload")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("systemctl daemon-reload: %s: %w", strings.TrimSpace(string(out)), err)
+	}
+	log.Info("service created", "name", name, "path", unitPath)
+	return nil
+}
 
 func (b *Backend) ListServices() ([]state.ServiceState, error) {
 	if runtime.GOOS == "linux" {
