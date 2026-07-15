@@ -1,0 +1,4 @@
+module SysMgr
+DashboardCard 1.0 DashboardCard.qml
+ServiceRow 1.0 ServiceRow.qml
+DiffViewer 1.0 DiffViewer.qml

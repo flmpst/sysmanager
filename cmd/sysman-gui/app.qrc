@@ -1,0 +1,7 @@
+<RCC>
+    <qresource prefix="/">
+        <file>Shell.qml</file>
+        <file>pages/DashboardPage.qml</file>
+        <file>pages/ServicePage.qml</file>
+    </qresource>
+</RCC>
