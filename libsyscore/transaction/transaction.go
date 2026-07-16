@@ -19,8 +19,9 @@ const (
 	ActionStop         ActionType = "stop"
 	ActionMask         ActionType = "mask"
 	ActionUnmask       ActionType = "unmask"
-	ActionModifyConfig ActionType = "modify_config"
-	ActionCreateService ActionType = "create_service"
+	ActionModifyConfig   ActionType = "modify_config"
+	ActionCreateService  ActionType = "create_service"
+	ActionSemanticConfig ActionType = "semantic_config"
 )
 
 type Action struct {

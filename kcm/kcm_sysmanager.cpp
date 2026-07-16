@@ -1,5 +1,6 @@
 #include "kcm_sysmanager.h"
 #include "servicepage.h"
+#include "historypage.h"
 
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -73,6 +74,10 @@ KCMSysManager::KCMSysManager(QWidget *parent, const QVariantList &args)
     // --- Services tab ---
     m_servicePage = new ServicePage(m_iface, this);
     m_tabs->addTab(m_servicePage, "Services");
+
+    // --- History tab ---
+    m_historyPage = new HistoryPage(m_iface, this);
+    m_tabs->addTab(m_historyPage, "History");
 
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(m_tabs);

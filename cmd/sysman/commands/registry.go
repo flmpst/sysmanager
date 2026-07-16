@@ -42,8 +42,71 @@ var tree = []Command{
 			},
 			{
 				Name:        "set",
-				Description: "Replace entire file content (alias for 'config file replace')",
-				Handler:     handleConfigSet,
+				Description: "Set configuration values (hostname, timezone, etc.)",
+				Subcommands: []Command{
+					{
+						Name:        "hostname",
+						Description: "Set system hostname",
+						Handler:     handleSemanticSet("set_hostname"),
+					},
+					{
+						Name:        "timezone",
+						Description: "Set system timezone",
+						Handler:     handleSemanticSet("set_timezone"),
+					},
+					{
+						Name:        "locale",
+						Description: "Set system locale",
+						Handler:     handleSemanticSet("set_locale"),
+					},
+					{
+						Name:        "keymap",
+						Description: "Set keyboard layout",
+						Handler:     handleSemanticSet("set_keymap"),
+					},
+					{
+						Name:        "ntp",
+						Description: "Enable/disable NTP (true/false)",
+						Handler:     handleSemanticSet("set_ntp"),
+					},
+					{
+						Name:        "file",
+						Description: "Replace entire file content (low-level)",
+						Handler:     handleConfigSet,
+					},
+				},
+			},
+			{
+				Name:        "add",
+				Description: "Add configuration entries",
+				Subcommands: []Command{
+					{
+						Name:        "dns",
+						Description: "Add a DNS server to resolv.conf",
+						Handler:     handleDNSAdd,
+					},
+					{
+						Name:        "hosts",
+						Description: "Add a hosts entry",
+						Handler:     handleHostsAdd,
+					},
+				},
+			},
+			{
+				Name:        "remove",
+				Description: "Remove configuration entries",
+				Subcommands: []Command{
+					{
+						Name:        "dns",
+						Description: "Remove a DNS server from resolv.conf",
+						Handler:     handleDNSRemove,
+					},
+					{
+						Name:        "hosts",
+						Description: "Remove hosts entries by IP",
+						Handler:     handleHostsRemove,
+					},
+				},
 			},
 			{
 				Name:        "file",

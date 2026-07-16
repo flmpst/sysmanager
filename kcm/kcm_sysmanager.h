@@ -12,6 +12,7 @@
 #include <QGroupBox>
 
 class ServicePage;
+class HistoryPage;
 
 class KCMSysManager : public KCModule
 {
@@ -37,6 +38,7 @@ private:
     QLabel *m_memory = nullptr;
 
     ServicePage *m_servicePage = nullptr;
+    HistoryPage *m_historyPage = nullptr;
 };
 
 #endif

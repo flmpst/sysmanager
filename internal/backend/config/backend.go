@@ -47,17 +47,23 @@ func (b *Backend) Name() string {
 }
 
 func (b *Backend) CanHandle(act transaction.Action) bool {
-	return act.Type == transaction.ActionModifyConfig
+	return act.Type == transaction.ActionModifyConfig || act.Type == transaction.ActionSemanticConfig
 }
 
 func (b *Backend) NewAction(act transaction.Action) (transaction.ActionHandler, error) {
-	if act.Type != transaction.ActionModifyConfig {
-		return nil, fmt.Errorf("config: unsupported action type %s", act.Type)
+	switch act.Type {
+	case transaction.ActionModifyConfig:
+		return &modifyConfigAction{
+			BaseAction: transaction.BaseAction{ActType: act.Type, ActTarget: act.Target, Params: act.Params},
+			b:          b,
+		}, nil
+	case transaction.ActionSemanticConfig:
+		return &semanticAction{
+			BaseAction: transaction.BaseAction{ActType: act.Type, ActTarget: act.Target, Params: act.Params},
+			b:          b,
+		}, nil
 	}
-	return &modifyConfigAction{
-		BaseAction: transaction.BaseAction{ActType: act.Type, ActTarget: act.Target, Params: act.Params},
-		b:          b,
-	}, nil
+	return nil, fmt.Errorf("config: unsupported action type %s", act.Type)
 }
 
 func computeContent(current, param []byte, operation string) ([]byte, error) {
