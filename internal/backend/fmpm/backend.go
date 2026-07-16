@@ -29,10 +29,12 @@ extern void  FreeCString(char* s);
 */
 import "C"
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -41,6 +43,7 @@ import (
 	"codeberg.org/flmp/sysmanager/libsyscore/log"
 	"codeberg.org/flmp/sysmanager/libsyscore/state"
 	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
+	_ "modernc.org/sqlite"
 )
 
 const backendName = "fmpm"
@@ -72,12 +75,29 @@ func New(root, cache string) *Backend {
 		C.free(unsafe.Pointer(cCache))
 		if ex != nil {
 			b.executor = ex
+			dbPath := filepath.Join(root, "packages.db")
+			b.ensureReposTable(dbPath)
 		} else {
 			log.Warn("fmpm executor creation failed — falling back to simulated mode")
 			b.simulate = true
 		}
 	}
 	return b
+}
+
+func (b *Backend) ensureReposTable(dbPath string) {
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		return
+	}
+	defer db.Close()
+	db.Exec(`CREATE TABLE IF NOT EXISTS repositories (
+		name        TEXT PRIMARY KEY,
+		url         TEXT,
+		priority    INTEGER DEFAULT 0,
+		enabled     INTEGER DEFAULT 1,
+		local_path  TEXT DEFAULT ''
+	)`)
 }
 
 func NewSimulated() *Backend {
@@ -374,7 +394,8 @@ func (b *Backend) RepoAdd(name, url string, priority int) error {
 	defer C.free(unsafe.Pointer(cURL))
 	ret := C.fmpm_executor_repo_add(b.executor, cName, cURL, C.int(priority))
 	if ret != 0 {
-		return fmt.Errorf("fmpm: repo add failed")
+		errStr := C.GoString(C.fmpm_executor_error(b.executor))
+		return fmt.Errorf("fmpm: repo add failed: %s", errStr)
 	}
 	return nil
 }
@@ -393,7 +414,8 @@ func (b *Backend) RepoRemove(name string) error {
 	defer C.free(unsafe.Pointer(cName))
 	ret := C.fmpm_executor_repo_remove(b.executor, cName)
 	if ret != 0 {
-		return fmt.Errorf("fmpm: repo remove failed")
+		errStr := C.GoString(C.fmpm_executor_error(b.executor))
+		return fmt.Errorf("fmpm: repo remove failed: %s", errStr)
 	}
 	return nil
 }
