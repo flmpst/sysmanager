@@ -404,7 +404,8 @@ func (b *Backend) RepoSync() error {
 	}
 	ret := C.fmpm_executor_repo_sync(b.executor)
 	if ret != 0 {
-		return fmt.Errorf("fmpm: repo sync failed")
+		errStr := C.GoString(C.fmpm_executor_error(b.executor))
+		return fmt.Errorf("fmpm: repo sync failed: %s", errStr)
 	}
 	return nil
 }
