@@ -13,8 +13,8 @@ type fmpmModule struct{}
 
 func (fmpmModule) Metadata() extension.ModuleMeta {
 	return extension.ModuleMeta{
-		ID:       "package",
-		Name:     "Package Management",
+		ID:       "fmpm_legacy",
+		Name:     "Package Management (legacy fmpm)",
 		Category: "System",
 		Tier:     1,
 	}

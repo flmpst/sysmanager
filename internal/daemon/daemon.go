@@ -7,7 +7,7 @@ import (
 
 	"github.com/godbus/dbus/v5"
 	"codeberg.org/flmp/sysmanager/internal/backend/config"
-	"codeberg.org/flmp/sysmanager/internal/backend/fmpm"
+	"codeberg.org/flmp/sysmanager/internal/backend/packagekit"
 	"codeberg.org/flmp/sysmanager/internal/backend/service"
 	"codeberg.org/flmp/sysmanager/libsyscore/auth"
 	"codeberg.org/flmp/sysmanager/libsyscore/extension"
@@ -38,7 +38,7 @@ type Daemon struct {
 	authorizer auth.Authorizer
 	simulate   bool
 	backends   map[string]transaction.Backend
-	fmpmB      *fmpm.Backend
+	pkB        *packagekit.Backend
 	configB    *config.Backend
 	svcB       *service.Backend
 	snapMgr    *restore.Manager
@@ -57,7 +57,7 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 	if simulate {
 		os.Setenv("SYSMGR_SIMULATE_SERVICE", "1")
 		os.Setenv("SYSMGR_SIMULATE_CONFIG", "1")
-		os.Setenv("SYSMGR_SIMULATE_FMPM", "1")
+		os.Setenv("SYSMGR_SIMULATE_PACKAGEKIT", "1")
 	}
 
 	switch mode {
@@ -102,7 +102,7 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 	snapMgr := restore.NewManager(snapDir, simulate)
 	hwBackend := hardware.New()
 
-	fmpmB := backends["package"].(*fmpm.Backend)
+	pkB := backends["package"].(*packagekit.Backend)
 	configB := backends["config"].(*config.Backend)
 	svcB := backends["service"].(*service.Backend)
 
@@ -114,7 +114,7 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 		authorizer: authorizer,
 		simulate:   simulate,
 		backends:   backends,
-		fmpmB:      fmpmB,
+		pkB:        pkB,
 		configB:    configB,
 		svcB:       svcB,
 		snapMgr:    snapMgr,

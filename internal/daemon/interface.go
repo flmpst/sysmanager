@@ -190,7 +190,7 @@ func (d *Daemon) SearchPackages(query string) (string, *dbus.Error) {
 	if query == "" {
 		return "[]", nil
 	}
-	pkgs, err := d.fmpmB.SearchPackages(query)
+	pkgs, err := d.pkB.SearchPackages(query)
 	if err != nil {
 		return "", dbus.MakeFailedError(fmt.Errorf("search packages: %w", err))
 	}
@@ -222,9 +222,9 @@ func (d *Daemon) SuggestPackage(name string) (string, bool, *dbus.Error) {
 	if err := d.checkAuth("SuggestPackage", name); err != nil {
 		return "", false, err
 	}
-	suggestions := d.fmpmB.SuggestPackages(name)
+	suggestions := d.pkB.SuggestPackages(name)
 	if suggestions == nil {
-		if d.fmpmB.IsKnown(name) {
+		if d.pkB.IsKnown(name) {
 			return "[]", true, nil // exact match — known
 		}
 		return "[]", false, nil // not known, no suggestions
@@ -293,7 +293,7 @@ func (d *Daemon) PackageInfo(name string) (string, *dbus.Error) {
 	if err := d.checkAuth("PackageInfo", name); err != nil {
 		return "", err
 	}
-	info, err := d.fmpmB.PackageInfo(name)
+	info, err := d.pkB.PackageInfo(name)
 	if err != nil {
 		return "", dbus.MakeFailedError(fmt.Errorf("package info: %w", err))
 	}
@@ -320,7 +320,7 @@ func (d *Daemon) ListInstalledPackages() (string, *dbus.Error) {
 	installed := make([]pkgInfo, 0, len(txState.Packages))
 	for name, ps := range txState.Packages {
 		info := pkgInfo{Name: name, Version: ps.Version}
-		if rp, err := d.fmpmB.PackageInfo(name); err == nil && rp.Version != "—" {
+		if rp, err := d.pkB.PackageInfo(name); err == nil && rp.Version != "—" {
 			info.Version = rp.Version
 		}
 		installed = append(installed, info)
@@ -431,7 +431,7 @@ func (d *Daemon) RepoList() (string, *dbus.Error) {
 	if err := d.checkAuth("RepoList", ""); err != nil {
 		return "", err
 	}
-	raw, err := d.fmpmB.RepoList()
+	raw, err := d.pkB.RepoList()
 	if err != nil {
 		return "", dbus.MakeFailedError(fmt.Errorf("repo list: %w", err))
 	}
@@ -442,7 +442,7 @@ func (d *Daemon) RepoAdd(name, url string, priority int32) *dbus.Error {
 	if err := d.checkAuth("RepoAdd", name); err != nil {
 		return err
 	}
-	if err := d.fmpmB.RepoAdd(name, url, int(priority)); err != nil {
+	if err := d.pkB.RepoAdd(name, url, int(priority)); err != nil {
 		return dbus.MakeFailedError(fmt.Errorf("repo add: %w", err))
 	}
 	log.Info("repo added", "name", name, "url", url, "priority", priority)
@@ -453,7 +453,7 @@ func (d *Daemon) RepoRemove(name string) *dbus.Error {
 	if err := d.checkAuth("RepoRemove", name); err != nil {
 		return err
 	}
-	if err := d.fmpmB.RepoRemove(name); err != nil {
+	if err := d.pkB.RepoRemove(name); err != nil {
 		return dbus.MakeFailedError(fmt.Errorf("repo remove: %w", err))
 	}
 	log.Info("repo removed", "name", name)
@@ -464,7 +464,7 @@ func (d *Daemon) RepoSync() *dbus.Error {
 	if err := d.checkAuth("RepoSync", ""); err != nil {
 		return err
 	}
-	if err := d.fmpmB.RepoSync(); err != nil {
+	if err := d.pkB.RepoSync(); err != nil {
 		return dbus.MakeFailedError(fmt.Errorf("repo sync: %w", err))
 	}
 	log.Info("repos synced")
