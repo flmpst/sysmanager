@@ -1,0 +1,42 @@
+#ifndef SYSMGR_KCM_H
+#define SYSMGR_KCM_H
+
+#include <KCModule>
+#include <KPluginFactory>
+#include <KAboutData>
+#include <QDBusInterface>
+#include <QTabWidget>
+#include <QLabel>
+#include <QVBoxLayout>
+#include <QFormLayout>
+#include <QGroupBox>
+
+class ServicePage;
+
+class KCMSysManager : public KCModule
+{
+    Q_OBJECT
+
+public:
+    explicit KCMSysManager(QWidget *parent, const QVariantList &args);
+    ~KCMSysManager() override;
+
+    void load() override;
+    void save() override;
+    void defaults() override;
+
+private:
+    QDBusInterface *m_iface = nullptr;
+    QTabWidget *m_tabs = nullptr;
+
+    QLabel *m_hostname = nullptr;
+    QLabel *m_kernel = nullptr;
+    QLabel *m_os = nullptr;
+    QLabel *m_cpuModel = nullptr;
+    QLabel *m_cpuCores = nullptr;
+    QLabel *m_memory = nullptr;
+
+    ServicePage *m_servicePage = nullptr;
+};
+
+#endif

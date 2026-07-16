@@ -127,6 +127,14 @@ func (d *Daemon) Rollback(txID string) *dbus.Error {
 	return nil
 }
 
+func (d *Daemon) DaemonReload() *dbus.Error {
+	if err := d.checkAuth("DaemonReload", ""); err != nil {
+		return err
+	}
+	d.svcB.DaemonReload()
+	return nil
+}
+
 func (d *Daemon) ListServices() (string, *dbus.Error) {
 	if err := d.checkAuth("ListServices", ""); err != nil {
 		return "", err

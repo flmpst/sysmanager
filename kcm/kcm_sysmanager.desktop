@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+NoDisplay=true
+X-KDE-AliasFor=systemsettings
+Exec=systemsettings kcm_sysmanager
+Icon=preferences-system
+Name=SysManager
+Name[zh_CN]=系统管理器
+Comment=System management dashboard and service manager
+Comment[zh_CN]=系统管理仪表盘和服务管理器
+Categories=Qt-KDE;System;Hardware;

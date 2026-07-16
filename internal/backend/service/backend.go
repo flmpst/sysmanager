@@ -337,6 +337,13 @@ func (b *Backend) CreateService(name, content string) error {
 	return nil
 }
 
+func (b *Backend) DaemonReload() {
+	if b.simulate {
+		return
+	}
+	exec.Command("systemctl", "daemon-reload").Run()
+}
+
 func (b *Backend) ListServices() ([]state.ServiceState, error) {
 	if runtime.GOOS == "linux" {
 		return listSystemdUnits()

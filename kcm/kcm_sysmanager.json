@@ -1,0 +1,25 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "SysManager Contributors",
+                "Email": "dev@flmp.org"
+            }
+        ],
+        "Category": "System",
+        "Description": "System management dashboard and service manager",
+        "Description[zh_CN]": "系统管理仪表盘和服务管理器",
+        "Icon": "preferences-system",
+        "Id": "kcm_sysmanager",
+        "Name": "SysManager",
+        "Name[zh_CN]": "系统管理器",
+        "ServiceTypes": [
+            "KCModule"
+        ],
+        "Version": "0.5",
+        "License": "GPL-3.0-or-later",
+        "Website": "https://codeberg.org/flmp/sysmanager"
+    },
+    "X-KDE-System-Settings-Parent-Category": "system-administration",
+    "X-KDE-Weight": 50
+}
