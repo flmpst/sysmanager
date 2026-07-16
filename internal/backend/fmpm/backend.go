@@ -90,7 +90,7 @@ func NewSimulated() *Backend {
 func (b *Backend) Name() string { return backendName }
 
 func (b *Backend) CanHandle(act transaction.Action) bool {
-	return act.Type == transaction.ActionInstall || act.Type == transaction.ActionRemove
+	return false
 }
 
 func (b *Backend) NewAction(act transaction.Action) (transaction.ActionHandler, error) {

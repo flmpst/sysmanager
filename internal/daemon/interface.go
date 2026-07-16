@@ -431,7 +431,7 @@ func (d *Daemon) RepoList() (string, *dbus.Error) {
 	if err := d.checkAuth("RepoList", ""); err != nil {
 		return "", err
 	}
-	raw, err := d.pkB.RepoList()
+	raw, err := d.fmpmB.RepoList()
 	if err != nil {
 		return "", dbus.MakeFailedError(fmt.Errorf("repo list: %w", err))
 	}
@@ -442,7 +442,7 @@ func (d *Daemon) RepoAdd(name, url string, priority int32) *dbus.Error {
 	if err := d.checkAuth("RepoAdd", name); err != nil {
 		return err
 	}
-	if err := d.pkB.RepoAdd(name, url, int(priority)); err != nil {
+	if err := d.fmpmB.RepoAdd(name, url, int(priority)); err != nil {
 		return dbus.MakeFailedError(fmt.Errorf("repo add: %w", err))
 	}
 	log.Info("repo added", "name", name, "url", url, "priority", priority)
@@ -453,7 +453,7 @@ func (d *Daemon) RepoRemove(name string) *dbus.Error {
 	if err := d.checkAuth("RepoRemove", name); err != nil {
 		return err
 	}
-	if err := d.pkB.RepoRemove(name); err != nil {
+	if err := d.fmpmB.RepoRemove(name); err != nil {
 		return dbus.MakeFailedError(fmt.Errorf("repo remove: %w", err))
 	}
 	log.Info("repo removed", "name", name)
@@ -464,7 +464,7 @@ func (d *Daemon) RepoSync() *dbus.Error {
 	if err := d.checkAuth("RepoSync", ""); err != nil {
 		return err
 	}
-	if err := d.pkB.RepoSync(); err != nil {
+	if err := d.fmpmB.RepoSync(); err != nil {
 		return dbus.MakeFailedError(fmt.Errorf("repo sync: %w", err))
 	}
 	log.Info("repos synced")
