@@ -161,6 +161,7 @@ var tree = []Command{
 			{Name: "commit", Description: "Commit a pending transaction", Handler: txCommit},
 			{Name: "rollback", Description: "Rollback a committed transaction", Handler: txRollback},
 			{Name: "show", Description: "Show transaction details", Handler: txShow},
+			{Name: "diff", Description: "Show file-level state diff of a transaction", Handler: txDiff},
 			{Name: "history", Description: "Show transaction history", Handler: txHistory},
 		},
 	},

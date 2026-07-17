@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"codeberg.org/flmp/sysmanager/libsyscore/state"
 	"github.com/godbus/dbus/v5"
 )
 
@@ -109,6 +110,33 @@ func txShow(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 		Fatal("error: %v", err)
 	}
 	fmt.Println(result)
+}
+
+func txDiff(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	if len(args) < 1 {
+		Fatal("usage: sysman transaction diff <tx_id>")
+	}
+	var result string
+	if err := dbusCall(obj, "GetTransaction", args[0]).Store(&result); err != nil {
+		Fatal("error: %v", err)
+	}
+	var tx rawTx
+	if err := json.Unmarshal([]byte(result), &tx); err != nil {
+		Fatal("error: %v", err)
+	}
+	if len(tx.StateBefore) == 0 || len(tx.StateAfter) == 0 {
+		fmt.Println("  (no state captured)")
+		return
+	}
+	var before, after state.SystemState
+	if err := json.Unmarshal(tx.StateBefore, &before); err != nil {
+		Fatal("error: state_before: %v", err)
+	}
+	if err := json.Unmarshal(tx.StateAfter, &after); err != nil {
+		Fatal("error: state_after: %v", err)
+	}
+	d := before.Diff(&after)
+	fmt.Print(RenderDiff(d.JSON()))
 }
 
 func txHistory(conn *dbus.Conn, obj dbus.BusObject, args []string) {
