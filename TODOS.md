@@ -23,7 +23,7 @@
 
 ## Snapshot/Restore
 
-- [ ] Implement snapshot/restore system using Btrfs/LVM/Timeshift with Rollback API
+- [x] Implement snapshot/restore system using Btrfs with Rollback API (libsyscore/restore: create/list/info/rollback/delete, auto pre-commit snapshots with retention, metadata in snapshots.json; root-fs rollback gated on SRE)
 
 ## Container Integration
 
@@ -87,20 +87,20 @@
 - [x] GUI must NOT run as root: GUI → DBus → sysmanagerd (root) which checks permissions itself (org.flmp.SysManager: InstallPackage/SetHostname/EnableService/CreateUser) — daemon skeleton built
 - [x] Define a "system state model" FIRST — everything else (KCM/CLI/installer) follows from it (libsyscore/state)
 - [x] All operations are transactions: group related changes + Preview + Commit (libsyscore/transaction)
-- [ ] Guarantee idempotency: APIs use enable()/set(), never append_config(); repeated clicks are no-ops
-- [ ] Handle config conflicts: detect external edits (vim), diff/merge/backup, prompt overwrite/merge/cancel
+- [x] Guarantee idempotency: APIs use enable()/set(), never append_config(); repeated clicks are no-ops
+- [x] Handle config conflicts: detect external edits (vim), diff/merge/backup, prompt overwrite/merge/cancel (expected_checksum + CLI overwrite/cancel prompt, --force; merge UI still open)
 - [ ] Build a plugin system: loadable modules (package.so/network.so or module.yaml: name/icon/backend/qml); do NOT hardcode pages
 - [x] Logging & audit: every transaction records id/time/operation/result/reason + viewable log (SQLite journal in libsyscore/transaction)
-- [ ] Define rollback boundaries: distinguish System Snapshot vs Configuration Transaction; know what's hard to roll back (user files, db, firmware, external devices)
+- [x] Define rollback boundaries: distinguish System Snapshot vs Configuration Transaction; know what's hard to roll back (user files, db, firmware, external devices) — ActionHandler.Rollbackable + Manager refuses non-rollbackable; documented in API.md
 - [x] Keep core (daemon + API) independent of KDE: KCM → API → daemon; allow GTK/GNOME frontends later
 - [ ] Provide Rescue Mode boot entry: Restore last transaction / Disable 3rd-party drivers / Reset desktop config / Open shell
 - [ ] Scope control: manage only things affecting system state (packages, services, users, network, drivers, updates, recovery); NOT wallpaper/Dolphin/Kate/browser settings (leave to KDE)
 
 ## SysManager Three Core Principles
 
-- [ ] Principle 1 — Any modification has a record
-- [ ] Principle 2 — Any dangerous modification is previewable
-- [ ] Principle 3 — Any failed modification has a recovery path
+- [x] Principle 1 — Any modification has a record (SQLite journal: transactions + events)
+- [x] Principle 2 — Any dangerous modification is previewable (Preview → diff → confirm, CLI + KCM)
+- [x] Principle 3 — Any failed modification has a recovery path (per-action Revert, btrfs snapshots, auto pre-commit snapshots with retention)
 
 ## System Recovery Environment (SRE)
 
@@ -108,7 +108,7 @@
 - [ ] boot entry: systemd-boot → Normal Linux / Recovery Environment
 - [ ] Keep SRE minimal: initramfs + busybox/toybox + fmpm + sysmanager-cli (+ optional Qt Quick minimal UI); no full desktop
 - [ ] SRE reuses the same core components: shared transaction DB, package manager, snapshot, logs
-- [ ] Pair with Btrfs: auto snapshot before update (e.g., @ #100 → #101); failed transaction offers rollback to previous snapshot (openSUSE Snapper style)
+- [x] Pair with Btrfs: auto snapshot before update (e.g., @ #100 → #101); failed transaction offers rollback to previous snapshot (openSUSE Snapper style) — auto pre-commit snapshots in daemon.Commit, keep 3 (1 on <1GiB), manual snapshots never pruned; root-fs rollback refused until SRE exists
 - [ ] Fix scope creep: SRE only does fixed capabilities — (1) rollback transaction, (2) repair packages (reinstall/verify integrity, rpm -Va-like), (3) repair boot (regen initramfs, reinstall bootloader), (4) view logs (journalctl -b -1), (5) terminal
 - [ ] Same UI language as normal System Manager ("system maintenance mode", not scary black rescue shell) so users aren't confused
 - [ ] Priority order: (1) fmpm transaction model → (2) snapshot/rollback → (3) sysmanager daemon → (4) normal GUI → (5) SRE; SRE is a natural product of the transaction model, not an add-on
@@ -117,7 +117,7 @@
 
 - [x] Define "System State" model FIRST: Packages / Configuration(/etc) / Services / Boot(kernel,initramfs) / Hardware(driver). State A → Transaction → State B gives unified rollback concept (libsyscore/state)
 - [x] Build System State Framework as the foundation everything (rollback, YaST modules, Recovery, GUI, CLI, auto-repair) sits on — don't let each feature implement its own transaction (libsyscore/transaction)
-- [ ] Permission model via polkit + DBus actions (org.flmp.package.install / network.modify / user.manage); capability-based, not just root/non-root; install=allowed, firewall=auth, remove system component=denied
+- [x] Permission model via polkit + DBus actions (org.flmp.SysManager.<Method>); capability-based, not just root/non-root — polkit CheckAuthorization with sender→UID resolution, 28 action entries (read-only=allow local, mutating=auth_admin_keep); per-action granularity (install=allowed, firewall=auth, remove system component=denied) needs custom .rules, future
 - [ ] Network: build an abstraction layer over NetworkManager (WiFi/VPN/VLAN/enterprise/mobile); do NOT reinvent NM
 - [ ] Driver management: detect & auto-configure GPU (Intel/AMD/NVIDIA), WiFi (Broadcom/Realtek), printers (CUPS); aim for plug-and-play
 - [ ] User data migration: Migration Assistant for major upgrades (keep desktop settings, software list, SSH keys, browser config)
@@ -127,7 +127,7 @@
 - [ ] Backup: separate System Restore (rollback) from User Backup (Home, browser, game saves)
 - [ ] Software trust chain: display signature verified + build date in UI; never expose raw GPG keys to users
 - [ ] Developer Mode toggle: enables compilers/debuggers/containers/kernel headers/perf/strace
-- [ ] System self-check: System Health dashboard (disk/SMART/memory/pkgdb/boot/recent errors)
+- [x] System self-check: System Health dashboard (disk/SMART/memory/pkgdb/boot/recent errors) — Module.Diagnose() for service/config/packagekit/fmpm + daemon-level checks, Diagnose DBus method, sysman system doctor (SMART/pkgdb-verify still open)
 - [ ] Test channels via fbpc: stable/testing/nightly; channel switch is itself a transaction; prevent free mixing
 - [ ] Define sane defaults up front: filesystem, browser, repo, firewall, update policy, auto-snapshot — they drive 80% of UX
 
@@ -167,15 +167,15 @@
 
 ## API Stability & Compatibility
 
-- [ ] Treat DBus interface, SQLite schema, and C ABI as **Public API** — version them with the project
-- [ ] Prefer appending over modifying interfaces (add new methods/columns/fields rather than changing existing ones)
+- [x] Treat DBus interface, SQLite schema, and C ABI as **Public API** — version them with the project
+- [x] Prefer appending over modifying interfaces (add new methods/columns/fields rather than changing existing ones)
 - [ ] Pre-1.0: refactoring allowed but must provide migration path
 - [ ] Post-1.0: backward compatibility by default; breaking changes require major version bump + deprecation window
-- [ ] Document the DBus interface spec (`API.md`) as the source of truth — keep it in sync with code
+- [x] Document the DBus interface spec (`API.md`) as the source of truth — keep it in sync with code (rewritten 2026-07: all 28 methods, action types, semantic verbs, schemas)
 
 ## Design Principle (scope filter)
 
-- [ ] Adopt the guiding principle: **Every system change is understandable, reversible, and recoverable** (每一次系统变更，都应可理解、可回滚、可恢复)
+- [x] Adopt the guiding principle: **Every system change is understandable, reversible, and recoverable** (每一次系统变更，都应可理解、可回滚、可恢复)
 - [ ] For any new feature, ask: does it make the system more understandable / more reversible / more recoverable? If no, it's not the current priority — use this to control scope creep
 
 ## Experience / Polishing Features (post-core)
@@ -211,9 +211,22 @@
 
 ## Next Actions (priority order)
 
+- [ ] **SRE (System Recovery Environment)** — the remaining core pillar: minimal initramfs + busybox + sysman CLI recovery entry; enables root-filesystem snapshot rollback (currently refused in restore.Manager.Rollback); see "System Recovery Environment" section
+- [ ] **Polkit granularity** — custom .rules for per-action policies (e.g. install=allowed, remove essential=denied) beyond the current read-only/auth_admin_keep split; pass action details (target) into CheckAuthorization prompts
+- [ ] **Config merge on conflict** — current flow is overwrite/cancel via expected_checksum; add 3-way merge (diff/merge prompt) per TODOS "Handle config conflicts"
+- [ ] **Network module (Tier 2)** — wrap org.freedesktop.NetworkManager for WiFi/VPN basics; do NOT reinvent NM
+- [ ] **Update Manager** — security/normal/kernel categorization on top of fmpm transactions, auto-snapshot already in place
 - [ ] **WSL/Linux integration test** — run sysmgr daemon on real DBus session bus, walk through begin→add→preview→commit→rollback→history with sysman CLI, verify service backend calls systemctl on real units
-- [ ] **Implement Config Backend** — second real `transaction.Backend` that manages `/etc` files with checksum diff, backup on change, merge conflict detection
-- [ ] **System bus mode** — add `--system-bus` flag so daemon can connect to system bus (for production root daemon); keep session bus as default for development
-- [ ] **Daemon integration tests** — unit tests with mock DBus or script-based end-to-end tests against a real daemon in CI
-- [ ] **fmpm Backend placeholder** — define transaction actions for package install/remove/upgrade and wire to the existing `Backend` interface, ready for real SAT solver integration
-- [ ] **Snapshot/Restore library** — implement `librestore` with Btrfs snapshot create/list/rollback API, paired with automatic pre-update snapshots in the transaction Commit path
+
+### Completed (kept for reference)
+
+- [x] **Implement Config Backend** — `/etc` file transactions with checksum diff, backup, conflict detection, atomic writes
+- [x] **System bus mode** — `--system-bus` flag + auto system-bus when root; DBus policy + polkit policy installed via `--install`
+- [x] **Daemon integration tests** — daemon_test.go covers full begin→commit→rollback→history flow over session bus
+- [x] **fmpm Backend** — install/remove actions routed through transaction manager, CGo executor with error propagation and Close()
+- [x] **Snapshot/Restore library** — libsyscore/restore with Btrfs create/list/rollback/delete + auto pre-commit snapshots in Commit path
+- [x] **Polkit authorization** — all 28 DBus methods check org.flmp.SysManager.<Method> via sender→UID + CheckAuthorization
+- [x] **Idempotency** — repeated actions are no-ops across service/fmpm/packagekit/semantic-config backends
+- [x] **Config conflict interaction** — expected_checksum + CLI overwrite/cancel prompt
+- [x] **Auto snapshots** — pre-commit btrfs snapshots, retention 3 (1 on tiny partitions), manual snapshots untouched
+- [x] **Diagnostics** — Module.Diagnose for all modules + daemon Diagnose DBus method + sysman system doctor
