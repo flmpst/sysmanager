@@ -13,6 +13,7 @@
 
 class ServicePage;
 class HistoryPage;
+class SnapshotPage;
 
 class KCMSysManager : public KCModule
 {
@@ -36,9 +37,13 @@ private:
     QLabel *m_cpuModel = nullptr;
     QLabel *m_cpuCores = nullptr;
     QLabel *m_memory = nullptr;
+    QLabel *m_gpu = nullptr;
+    QLabel *m_snapshots = nullptr;
+    QLabel *m_lastTx = nullptr;
 
     ServicePage *m_servicePage = nullptr;
     HistoryPage *m_historyPage = nullptr;
+    SnapshotPage *m_snapshotPage = nullptr;
 };
 
 #endif

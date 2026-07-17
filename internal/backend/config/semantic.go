@@ -3,6 +3,7 @@ package config
 import (
 	"crypto/sha256"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,11 +31,110 @@ func (a *semanticAction) Description() string {
 func (a *semanticAction) Validate(current *state.SystemState) error {
 	verb := a.Params["verb"]
 	switch verb {
-	case "set_hostname", "set_timezone", "set_locale", "set_keymap", "set_ntp",
-		"add_dns", "remove_dns", "add_hosts", "remove_hosts":
-		return nil
+	case "set_hostname":
+		return validateHostname(a.Target())
+	case "set_timezone":
+		return validateTimezone(a.Target())
+	case "set_locale":
+		return validateLocale(a.Target())
+	case "set_keymap":
+		return validateKeymap(a.Target())
+	case "set_ntp":
+		return validateNTP(a.Target())
+	case "add_dns", "remove_dns":
+		return validateIP(a.Target())
+	case "add_hosts", "remove_hosts":
+		if err := validateIP(a.Target()); err != nil {
+			return err
+		}
+		return validateHostname(a.Params["hostname"])
 	}
 	return fmt.Errorf("config: unknown semantic verb %q", verb)
+}
+
+func validateHostname(name string) error {
+	if name == "" {
+		return fmt.Errorf("config: hostname is empty")
+	}
+	if len(name) > 253 {
+		return fmt.Errorf("config: hostname too long: %d", len(name))
+	}
+	if strings.Contains(name, "..") {
+		return fmt.Errorf("config: hostname contains consecutive dots: %q", name)
+	}
+	for _, label := range strings.Split(name, ".") {
+		if label == "" {
+			return fmt.Errorf("config: hostname contains empty label: %q", name)
+		}
+		if len(label) > 63 {
+			return fmt.Errorf("config: hostname label too long: %q", label)
+		}
+		if label[0] == '-' || label[len(label)-1] == '-' {
+			return fmt.Errorf("config: hostname label starts or ends with hyphen: %q", label)
+		}
+		for _, r := range label {
+			if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-') {
+				return fmt.Errorf("config: hostname contains invalid character %q: %q", r, name)
+			}
+		}
+	}
+	return nil
+}
+
+func validateIP(ip string) error {
+	if ip == "" {
+		return fmt.Errorf("config: IP address is empty")
+	}
+	if net.ParseIP(ip) == nil {
+		return fmt.Errorf("config: invalid IP address: %q", ip)
+	}
+	return nil
+}
+
+func validateTimezone(tz string) error {
+	if tz == "" {
+		return fmt.Errorf("config: timezone is empty")
+	}
+	if strings.Contains(tz, "..") || strings.ContainsAny(tz, "/\\") {
+		return fmt.Errorf("config: invalid timezone path: %q", tz)
+	}
+	if !strings.Contains(tz, "/") {
+		return fmt.Errorf("config: timezone must be in Area/Location format: %q", tz)
+	}
+	return nil
+}
+
+func validateLocale(loc string) error {
+	if loc == "" {
+		return fmt.Errorf("config: locale is empty")
+	}
+	for _, r := range loc {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+			r == '_' || r == '-' || r == '.' || r == '@') {
+			return fmt.Errorf("config: locale contains invalid character %q: %q", r, loc)
+		}
+	}
+	return nil
+}
+
+func validateKeymap(km string) error {
+	if km == "" {
+		return fmt.Errorf("config: keymap is empty")
+	}
+	for _, r := range km {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+			r == '_' || r == '-' || r == '+' || r == '.') {
+			return fmt.Errorf("config: keymap contains invalid character %q: %q", r, km)
+		}
+	}
+	return nil
+}
+
+func validateNTP(val string) error {
+	if val != "true" && val != "false" && val != "1" && val != "0" {
+		return fmt.Errorf("config: NTP value must be true/false/1/0: %q", val)
+	}
+	return nil
 }
 
 func (a *semanticAction) Plan(current *state.SystemState) (*state.SystemState, error) {
@@ -90,6 +190,15 @@ func (a *semanticAction) Apply(current *state.SystemState) (*state.SystemState, 
 	return current, nil
 }
 
+func runCmd(name string, args ...string) error {
+	cmd := exec.Command(name, args...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%s %s: %s: %w", name, strings.Join(args, " "), strings.TrimSpace(string(out)), err)
+	}
+	return nil
+}
+
 func (a *semanticAction) Revert(current *state.SystemState) (*state.SystemState, error) {
 	verb := a.Params["verb"]
 	for _, path := range a.affectedFiles() {
@@ -97,34 +206,38 @@ func (a *semanticAction) Revert(current *state.SystemState) (*state.SystemState,
 			log.Warn("config revert", "verb", verb, "path", path, "err", err)
 		}
 	}
+	var err error
 	switch verb {
 	case "set_hostname":
 		hostname := a.Params["_old_hostname"]
 		if hostname != "" {
-			exec.Command("hostnamectl", "set-hostname", hostname).Run()
+			err = runCmd("hostnamectl", "set-hostname", hostname)
 		}
 	case "set_timezone":
 		tz := a.Params["_old_tz"]
 		if tz != "" {
-			exec.Command("timedatectl", "set-timezone", tz).Run()
+			err = runCmd("timedatectl", "set-timezone", tz)
 		}
 	case "set_locale":
 		loc := a.Params["_old_locale"]
 		if loc != "" {
-			exec.Command("update-locale", "LANG="+loc).Run()
+			err = runCmd("update-locale", "LANG="+loc)
 		}
 	case "set_keymap":
 		km := a.Params["_old_keymap"]
 		if km != "" {
-			exec.Command("localectl", "set-keymap", km).Run()
+			err = runCmd("localectl", "set-keymap", km)
 		}
 	case "set_ntp":
 		val := a.Params["_old_ntp"]
 		if val == "true" {
-			exec.Command("timedatectl", "set-ntp", "true").Run()
+			err = runCmd("timedatectl", "set-ntp", "true")
 		} else {
-			exec.Command("timedatectl", "set-ntp", "false").Run()
+			err = runCmd("timedatectl", "set-ntp", "false")
 		}
+	}
+	if err != nil {
+		return nil, fmt.Errorf("config revert %s: %w", verb, err)
 	}
 	return current, nil
 }
@@ -173,8 +286,12 @@ func (a *semanticAction) applyHostname(current *state.SystemState) (*state.Syste
 	a.Params["_old_hostname"] = currHostname
 
 	if !a.b.simulate && runtime.GOOS == "linux" {
-		a.writeFile("/etc/hostname", []byte(hostname+"\n"))
-		exec.Command("hostnamectl", "set-hostname", hostname).Run()
+		if err := a.writeFile("/etc/hostname", []byte(hostname+"\n")); err != nil {
+			return nil, fmt.Errorf("write /etc/hostname: %w", err)
+		}
+		if err := runCmd("hostnamectl", "set-hostname", hostname); err != nil {
+			return nil, err
+		}
 	} else {
 		a.b.simulateApply("/etc/hostname", hostname)
 	}
@@ -195,7 +312,9 @@ func (a *semanticAction) applyTimezone(current *state.SystemState) (*state.Syste
 		a.Params["_old_tz"] = strings.TrimSpace(string(out))
 	}
 	if !a.b.simulate && runtime.GOOS == "linux" {
-		exec.Command("timedatectl", "set-timezone", tz).Run()
+		if err := runCmd("timedatectl", "set-timezone", tz); err != nil {
+			return nil, err
+		}
 	} else {
 		a.b.simulateApply("/etc/timezone", tz)
 	}
@@ -344,7 +463,9 @@ func (a *semanticAction) applyLocale(current *state.SystemState) (*state.SystemS
 		}
 	}
 	if !a.b.simulate && runtime.GOOS == "linux" {
-		exec.Command("update-locale", "LANG="+locale).Run()
+		if err := runCmd("update-locale", "LANG="+locale); err != nil {
+			return nil, err
+		}
 	} else {
 		a.b.simulateApply("/etc/default/locale", "LANG="+locale)
 	}
@@ -372,7 +493,9 @@ func (a *semanticAction) applyKeymap(current *state.SystemState) (*state.SystemS
 		}
 	}
 	if !a.b.simulate && runtime.GOOS == "linux" {
-		exec.Command("localectl", "set-keymap", km).Run()
+		if err := runCmd("localectl", "set-keymap", km); err != nil {
+			return nil, err
+		}
 	} else {
 		a.b.simulateApply("/etc/vconsole.conf", "KEYMAP="+km)
 	}
@@ -393,7 +516,9 @@ func (a *semanticAction) applyNTP(current *state.SystemState) (*state.SystemStat
 		a.Params["_old_ntp"] = strings.TrimSpace(string(out))
 	}
 	if !a.b.simulate && runtime.GOOS == "linux" {
-		exec.Command("timedatectl", "set-ntp", val).Run()
+		if err := runCmd("timedatectl", "set-ntp", val); err != nil {
+			return nil, err
+		}
 	} else {
 		a.b.simulateApply("timedatectl", "set-ntp="+val)
 	}

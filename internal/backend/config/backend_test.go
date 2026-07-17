@@ -286,7 +286,7 @@ func TestBackendConflictDetection(t *testing.T) {
 		Type:   transaction.ActionModifyConfig,
 		Target: testFile,
 		Params: map[string]string{
-			"content":            "new content\n",
+			"content":           "new content\n",
 			"expected_checksum": "wrongchecksum",
 		},
 	})

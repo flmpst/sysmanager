@@ -27,6 +27,8 @@ private:
     QPushButton *m_stopBtn;
     QPushButton *m_enableBtn;
     QPushButton *m_disableBtn;
+    QPushButton *m_maskBtn;
+    QPushButton *m_unmaskBtn;
     QPushButton *m_refreshBtn;
 
     struct ServiceInfo {

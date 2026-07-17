@@ -10,11 +10,11 @@ type ModuleMeta struct {
 }
 
 type Problem struct {
-	ModuleID  string `json:"module_id"`
-	Severity  string `json:"severity"` // error, warning, info
-	Title     string `json:"title"`
-	Detail    string `json:"detail,omitempty"`
-	FixHint   string `json:"fix_hint,omitempty"`
+	ModuleID string `json:"module_id"`
+	Severity string `json:"severity"` // error, warning, info
+	Title    string `json:"title"`
+	Detail   string `json:"detail,omitempty"`
+	FixHint  string `json:"fix_hint,omitempty"`
 }
 
 type Module interface {

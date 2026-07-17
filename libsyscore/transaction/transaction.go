@@ -11,14 +11,14 @@ import (
 type ActionType string
 
 const (
-	ActionInstall      ActionType = "install"
-	ActionRemove       ActionType = "remove"
-	ActionEnable       ActionType = "enable"
-	ActionDisable      ActionType = "disable"
-	ActionStart        ActionType = "start"
-	ActionStop         ActionType = "stop"
-	ActionMask         ActionType = "mask"
-	ActionUnmask       ActionType = "unmask"
+	ActionInstall        ActionType = "install"
+	ActionRemove         ActionType = "remove"
+	ActionEnable         ActionType = "enable"
+	ActionDisable        ActionType = "disable"
+	ActionStart          ActionType = "start"
+	ActionStop           ActionType = "stop"
+	ActionMask           ActionType = "mask"
+	ActionUnmask         ActionType = "unmask"
 	ActionModifyConfig   ActionType = "modify_config"
 	ActionCreateService  ActionType = "create_service"
 	ActionSemanticConfig ActionType = "semantic_config"
@@ -41,13 +41,13 @@ const (
 )
 
 type Transaction struct {
-	ID          string           `json:"id"`
-	Actions     []Action         `json:"actions"`
+	ID          string             `json:"id"`
+	Actions     []Action           `json:"actions"`
 	StateBefore *state.SystemState `json:"state_before"`
 	StateAfter  *state.SystemState `json:"state_after"`
-	Status      TxStatus         `json:"status"`
-	CreatedAt   time.Time        `json:"created_at"`
-	CommittedAt *time.Time       `json:"committed_at,omitempty"`
+	Status      TxStatus           `json:"status"`
+	CreatedAt   time.Time          `json:"created_at"`
+	CommittedAt *time.Time         `json:"committed_at,omitempty"`
 }
 
 type Manager struct {

@@ -87,8 +87,8 @@ func (l *Logger) log(level Level, msg string, kv ...any) {
 	fmt.Fprintln(l.out)
 }
 
-func Error(msg string, kv ...any)  { defaultLogger.log(LevelError, msg, kv...) }
-func Warn(msg string, kv ...any)   { defaultLogger.log(LevelWarn, msg, kv...) }
-func Info(msg string, kv ...any)   { defaultLogger.log(LevelInfo, msg, kv...) }
-func Debug(msg string, kv ...any)  { defaultLogger.log(LevelDebug, msg, kv...) }
-func Trace(msg string, kv ...any)  { defaultLogger.log(LevelTrace, msg, kv...) }
+func Error(msg string, kv ...any) { defaultLogger.log(LevelError, msg, kv...) }
+func Warn(msg string, kv ...any)  { defaultLogger.log(LevelWarn, msg, kv...) }
+func Info(msg string, kv ...any)  { defaultLogger.log(LevelInfo, msg, kv...) }
+func Debug(msg string, kv ...any) { defaultLogger.log(LevelDebug, msg, kv...) }
+func Trace(msg string, kv ...any) { defaultLogger.log(LevelTrace, msg, kv...) }

@@ -16,7 +16,7 @@ type ActionHandler interface {
 
 // BaseAction holds common fields for all action implementations.
 type BaseAction struct {
-	ActType ActionType        `json:"type"`
+	ActType   ActionType        `json:"type"`
 	ActTarget string            `json:"target"`
 	Params    map[string]string `json:"params,omitempty"`
 }

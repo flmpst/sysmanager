@@ -18,12 +18,14 @@ set(kcm_SRCS
     kcm_sysmanager.cpp
     servicepage.cpp
     historypage.cpp
+    snapshotpage.cpp
 )
 
 set(kcm_HDRS
     kcm_sysmanager.h
     servicepage.h
     historypage.h
+    snapshotpage.h
 )
 
 add_library(kcm_sysmanager MODULE ${kcm_SRCS} ${kcm_HDRS})

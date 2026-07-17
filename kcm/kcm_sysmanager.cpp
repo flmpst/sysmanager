@@ -1,12 +1,14 @@
 #include "kcm_sysmanager.h"
 #include "servicepage.h"
 #include "historypage.h"
+#include "snapshotpage.h"
 
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusReply>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonArray>
 
 K_PLUGIN_CLASS_WITH_JSON(KCMSysManager, "kcm_sysmanager.json")
 
@@ -44,46 +46,69 @@ KCMSysManager::KCMSysManager(QWidget *parent, const QVariantList &args)
     auto *dashWidget = new QWidget;
     auto *dashLayout = new QVBoxLayout(dashWidget);
 
-    auto *sysGroup = new QGroupBox("System");
+    auto *sysGroup = new QGroupBox(QStringLiteral("System"));
     auto *sysForm = new QFormLayout(sysGroup);
-    m_hostname = new QLabel("—");
-    sysForm->addRow("Hostname:", m_hostname);
-    m_kernel = new QLabel("—");
-    sysForm->addRow("Kernel:", m_kernel);
-    m_os = new QLabel("—");
-    sysForm->addRow("OS:", m_os);
+    m_hostname = new QLabel(QStringLiteral("—"));
+    sysForm->addRow(QStringLiteral("Hostname:"), m_hostname);
+    m_kernel = new QLabel(QStringLiteral("—"));
+    sysForm->addRow(QStringLiteral("Kernel:"), m_kernel);
+    m_os = new QLabel(QStringLiteral("—"));
+    sysForm->addRow(QStringLiteral("OS:"), m_os);
     dashLayout->addWidget(sysGroup);
 
-    auto *cpuGroup = new QGroupBox("CPU");
+    auto *cpuGroup = new QGroupBox(QStringLiteral("CPU"));
     auto *cpuForm = new QFormLayout(cpuGroup);
-    m_cpuModel = new QLabel("—");
-    cpuForm->addRow("Model:", m_cpuModel);
-    m_cpuCores = new QLabel("—");
-    cpuForm->addRow("Cores/Threads:", m_cpuCores);
+    m_cpuModel = new QLabel(QStringLiteral("—"));
+    cpuForm->addRow(QStringLiteral("Model:"), m_cpuModel);
+    m_cpuCores = new QLabel(QStringLiteral("—"));
+    cpuForm->addRow(QStringLiteral("Cores/Threads:"), m_cpuCores);
     dashLayout->addWidget(cpuGroup);
 
-    auto *memGroup = new QGroupBox("Memory");
+    auto *memGroup = new QGroupBox(QStringLiteral("Memory"));
     auto *memForm = new QFormLayout(memGroup);
-    m_memory = new QLabel("—");
-    memForm->addRow("Usage:", m_memory);
+    m_memory = new QLabel(QStringLiteral("—"));
+    memForm->addRow(QStringLiteral("Usage:"), m_memory);
     dashLayout->addWidget(memGroup);
+
+    auto *gpuGroup = new QGroupBox(QStringLiteral("GPU"));
+    auto *gpuForm = new QFormLayout(gpuGroup);
+    m_gpu = new QLabel(QStringLiteral("—"));
+    m_gpu->setWordWrap(true);
+    gpuForm->addRow(QStringLiteral("Device:"), m_gpu);
+    dashLayout->addWidget(gpuGroup);
+
+    auto *stateGroup = new QGroupBox(QStringLiteral("System State"));
+    auto *stateForm = new QFormLayout(stateGroup);
+    m_snapshots = new QLabel(QStringLiteral("—"));
+    stateForm->addRow(QStringLiteral("Snapshots:"), m_snapshots);
+    m_lastTx = new QLabel(QStringLiteral("—"));
+    m_lastTx->setWordWrap(true);
+    stateForm->addRow(QStringLiteral("Last transaction:"), m_lastTx);
+    dashLayout->addWidget(stateGroup);
     dashLayout->addStretch();
 
-    m_tabs->addTab(dashWidget, "Dashboard");
+    m_tabs->addTab(dashWidget, QStringLiteral("Dashboard"));
 
     // --- Services tab ---
     m_servicePage = new ServicePage(m_iface, this);
-    m_tabs->addTab(m_servicePage, "Services");
+    m_tabs->addTab(m_servicePage, QStringLiteral("Services"));
+
+    // --- Snapshots tab ---
+    m_snapshotPage = new SnapshotPage(m_iface, this);
+    m_tabs->addTab(m_snapshotPage, QStringLiteral("Snapshots"));
 
     // --- History tab ---
     m_historyPage = new HistoryPage(m_iface, this);
-    m_tabs->addTab(m_historyPage, "History");
+    m_tabs->addTab(m_historyPage, QStringLiteral("History"));
 
     auto *layout = new QVBoxLayout(this);
     layout->addWidget(m_tabs);
 
     connect(m_servicePage, &ServicePage::serviceCountChanged, this, [this](int count) {
-        m_tabs->setTabText(1, QString("Services (%1)").arg(count));
+        m_tabs->setTabText(1, QStringLiteral("Services (%1)").arg(count));
+    });
+    connect(m_snapshotPage, &SnapshotPage::snapshotCountChanged, this, [this](int count) {
+        m_tabs->setTabText(2, QStringLiteral("Snapshots (%1)").arg(count));
     });
 
     load();
@@ -95,34 +120,79 @@ void KCMSysManager::load()
 {
     if (!m_iface) return;
 
-    QDBusReply<QString> reply = m_iface->call("SystemStatus");
+    QDBusReply<QString> reply = m_iface->call(QStringLiteral("SystemStatus"));
     if (!reply.isValid()) {
-        m_hostname->setText("(daemon unreachable)");
+        m_hostname->setText(QStringLiteral("(daemon unreachable)"));
         return;
     }
 
     QJsonObject status = QJsonDocument::fromJson(reply.value().toUtf8()).object();
 
-    auto sys = status["system"].toObject();
-    m_hostname->setText(sys["hostname"].toString());
-    m_kernel->setText(sys["kernel"].toString());
-    m_os->setText(sys["os"].toString());
+    auto sys = status[QStringLiteral("system")].toObject();
+    m_hostname->setText(sys[QStringLiteral("hostname")].toString());
+    m_kernel->setText(sys[QStringLiteral("kernel")].toString());
+    m_os->setText(sys[QStringLiteral("os")].toString());
 
-    auto cpu = status["cpu"].toObject();
-    m_cpuModel->setText(cpu["model"].toString());
-    m_cpuCores->setText(QString("%1 cores / %2 threads")
-                         .arg(cpu["cores"].toInt())
-                         .arg(cpu["threads"].toInt()));
+    auto cpu = status[QStringLiteral("cpu")].toObject();
+    m_cpuModel->setText(cpu[QStringLiteral("model")].toString());
+    m_cpuCores->setText(QStringLiteral("%1 cores / %2 threads")
+                         .arg(cpu[QStringLiteral("cores")].toInt())
+                         .arg(cpu[QStringLiteral("threads")].toInt()));
 
-    auto mem = status["memory"].toObject();
-    double totalKB = mem["total_kb"].toDouble();
-    double availKB = mem["avail_kb"].toDouble();
+    auto mem = status[QStringLiteral("memory")].toObject();
+    double totalKB = mem[QStringLiteral("total_kb")].toDouble();
+    double availKB = mem[QStringLiteral("avail_kb")].toDouble();
     double usage = (totalKB > 0) ? (100.0 * (totalKB - availKB) / totalKB) : 0.0;
-    m_memory->setText(QString("%1% used (%2 MB free)")
+    m_memory->setText(QStringLiteral("%1% used (%2 MB free)")
                        .arg(qRound(usage))
                        .arg(qRound(availKB / 1024.0)));
 
+    auto gpuArr = status[QStringLiteral("gpu")].toArray();
+    QStringList gpuNames;
+    for (const auto &g : gpuArr) {
+        QString model = g.toObject()[QStringLiteral("model")].toString();
+        if (!model.isEmpty()) gpuNames << model;
+    }
+    m_gpu->setText(gpuNames.isEmpty() ? QStringLiteral("none detected") : gpuNames.join(QStringLiteral("; ")));
+
+    // Snapshot count
+    QDBusReply<QString> snapReply = m_iface->call(QStringLiteral("ListSnapshots"));
+    if (snapReply.isValid()) {
+        QJsonArray snaps = QJsonDocument::fromJson(snapReply.value().toUtf8()).array();
+        m_snapshots->setText(snaps.isEmpty()
+            ? QStringLiteral("none")
+            : QStringLiteral("%1 available").arg(snaps.size()));
+    } else {
+        m_snapshots->setText(QStringLiteral("unavailable"));
+    }
+
+    // Last transaction
+    QDBusReply<QString> histReply = m_iface->call(QStringLiteral("History"));
+    if (histReply.isValid()) {
+        QJsonArray txs = QJsonDocument::fromJson(histReply.value().toUtf8()).array();
+        if (!txs.isEmpty()) {
+            QJsonObject last = txs.first().toObject();
+            QJsonArray actions = last[QStringLiteral("actions")].toArray();
+            QStringList actionStrs;
+            for (const auto &a : actions) {
+                QJsonObject act = a.toObject();
+                actionStrs << QStringLiteral("%1 %2").arg(act[QStringLiteral("type")].toString(),
+                                                          act[QStringLiteral("target")].toString());
+            }
+            m_lastTx->setText(QStringLiteral("%1 (%2): %3")
+                .arg(last[QStringLiteral("id")].toString(),
+                     last[QStringLiteral("status")].toString(),
+                     actionStrs.join(QStringLiteral(", "))));
+        } else {
+            m_lastTx->setText(QStringLiteral("none"));
+        }
+    } else {
+        m_lastTx->setText(QStringLiteral("unavailable"));
+    }
+
     m_servicePage->refresh();
+    m_snapshotPage->refresh();
+    m_historyPage->refresh();
     setNeedsSave(false);
 }
 

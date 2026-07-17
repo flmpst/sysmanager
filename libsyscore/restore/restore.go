@@ -122,6 +122,12 @@ func (m *Manager) Rollback(id string) error {
 		return err
 	}
 
+	// Refuse root filesystem rollback until the recovery environment (SRE)
+	// exists to handle it safely. See TODOS.md "System Recovery Environment".
+	if snap.Subvol == "/" {
+		return fmt.Errorf("restore: refusing to rollback root filesystem (use recovery environment)")
+	}
+
 	if m.simulate || runtime.GOOS != "linux" {
 		fmt.Printf("[restore backend] simulation: rollback %s -> %s\n", snap.SnapshotDir, snap.Subvol)
 		return nil

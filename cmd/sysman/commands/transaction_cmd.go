@@ -10,13 +10,13 @@ import (
 )
 
 type rawTx struct {
-	ID          string              `json:"id"`
-	Actions     []rawAction         `json:"actions"`
-	StateBefore json.RawMessage     `json:"state_before"`
-	StateAfter  json.RawMessage     `json:"state_after"`
-	Status      string              `json:"status"`
-	CreatedAt   string              `json:"created_at"`
-	CommittedAt *string             `json:"committed_at,omitempty"`
+	ID          string          `json:"id"`
+	Actions     []rawAction     `json:"actions"`
+	StateBefore json.RawMessage `json:"state_before"`
+	StateAfter  json.RawMessage `json:"state_after"`
+	Status      string          `json:"status"`
+	CreatedAt   string          `json:"created_at"`
+	CommittedAt *string         `json:"committed_at,omitempty"`
 }
 
 type rawAction struct {

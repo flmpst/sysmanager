@@ -5,8 +5,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/godbus/dbus/v5"
 	"codeberg.org/flmp/sysmanager/cmd/sysman/commands"
+	"github.com/godbus/dbus/v5"
 )
 
 func main() {

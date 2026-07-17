@@ -18,6 +18,25 @@ func checksum(content string) string {
 	return fmt.Sprintf("%x", h)
 }
 
+func validateUnitName(name string) error {
+	if name == "" {
+		return fmt.Errorf("service: unit name is empty")
+	}
+	if strings.Contains(name, "/") || strings.Contains(name, "\\") {
+		return fmt.Errorf("service: unit name contains invalid path separator: %q", name)
+	}
+	if strings.Contains(name, "..") {
+		return fmt.Errorf("service: unit name contains parent directory reference: %q", name)
+	}
+	for _, r := range name {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+			r == '_' || r == '-' || r == '.' || r == '@' || r == ':') {
+			return fmt.Errorf("service: unit name contains invalid character %q: %q", r, name)
+		}
+	}
+	return nil
+}
+
 const backendName = "service"
 
 type Backend struct {
@@ -101,12 +120,20 @@ func validateSvcExists(a transaction.ActionHandler, current *state.SystemState) 
 	return nil
 }
 
-func (a *enableAction) Validate(current *state.SystemState) error  { return validateSvcExists(a, current) }
-func (a *disableAction) Validate(current *state.SystemState) error { return validateSvcExists(a, current) }
-func (a *startAction) Validate(current *state.SystemState) error   { return validateSvcExists(a, current) }
-func (a *stopAction) Validate(current *state.SystemState) error    { return validateSvcExists(a, current) }
-func (a *maskAction) Validate(current *state.SystemState) error    { return validateSvcExists(a, current) }
-func (a *unmaskAction) Validate(current *state.SystemState) error  { return validateSvcExists(a, current) }
+func (a *enableAction) Validate(current *state.SystemState) error {
+	return validateSvcExists(a, current)
+}
+func (a *disableAction) Validate(current *state.SystemState) error {
+	return validateSvcExists(a, current)
+}
+func (a *startAction) Validate(current *state.SystemState) error {
+	return validateSvcExists(a, current)
+}
+func (a *stopAction) Validate(current *state.SystemState) error { return validateSvcExists(a, current) }
+func (a *maskAction) Validate(current *state.SystemState) error { return validateSvcExists(a, current) }
+func (a *unmaskAction) Validate(current *state.SystemState) error {
+	return validateSvcExists(a, current)
+}
 
 func (a *enableAction) Plan(current *state.SystemState) (*state.SystemState, error) {
 	return planSet(a.Target(), current, func(s *state.ServiceState) { s.Enabled = true })
@@ -200,13 +227,16 @@ func (a *unmaskAction) Revert(current *state.SystemState) (*state.SystemState, e
 	return applyWithPlan(&maskAction{serviceAction{BaseAction: a.BaseAction, b: a.b}}, a.b, current, "mask")
 }
 
-func unitPath(name string) string {
-	return "/etc/systemd/system/" + name + ".service"
+func unitPath(name string) (string, error) {
+	if err := validateUnitName(name); err != nil {
+		return "", err
+	}
+	return "/etc/systemd/system/" + name + ".service", nil
 }
 
 func (a *createAction) Validate(current *state.SystemState) error {
-	if a.Target() == "" {
-		return fmt.Errorf("service: target name is empty")
+	if err := validateUnitName(a.Target()); err != nil {
+		return err
 	}
 	if a.Params["content"] == "" {
 		return fmt.Errorf("service: unit content is empty")
@@ -222,7 +252,10 @@ func (a *createAction) Plan(current *state.SystemState) (*state.SystemState, err
 	if next.Configs == nil {
 		next.Configs = make(map[string]state.ConfigFileState)
 	}
-	path := unitPath(a.Target())
+	path, err := unitPath(a.Target())
+	if err != nil {
+		return nil, err
+	}
 	next.Services[a.Target()] = state.ServiceState{
 		Name:    a.Target(),
 		Enabled: false,
@@ -241,7 +274,10 @@ func (a *createAction) Apply(current *state.SystemState) (*state.SystemState, er
 	if content == "" {
 		return nil, fmt.Errorf("service: unit content is empty")
 	}
-	path := unitPath(a.Target())
+	path, err := unitPath(a.Target())
+	if err != nil {
+		return nil, err
+	}
 	if !a.b.simulate {
 		if err := os.WriteFile(path, []byte(content), 0644); err != nil {
 			return nil, fmt.Errorf("write unit %s: %w", path, err)
@@ -274,7 +310,10 @@ func (a *createAction) Apply(current *state.SystemState) (*state.SystemState, er
 }
 
 func (a *createAction) Revert(current *state.SystemState) (*state.SystemState, error) {
-	path := unitPath(a.Target())
+	path, err := unitPath(a.Target())
+	if err != nil {
+		return nil, err
+	}
 	if !a.b.simulate {
 		os.Remove(path)
 		exec.Command("systemctl", "daemon-reload").CombinedOutput()
@@ -318,22 +357,22 @@ func (b *Backend) systemctl(unit, action string) error {
 // --- service listing (unchanged) ---
 
 func (b *Backend) CreateService(name, content string) error {
-	if name == "" {
-		return fmt.Errorf("service: name is empty")
+	path, err := unitPath(name)
+	if err != nil {
+		return err
 	}
-	unitPath := "/etc/systemd/system/" + name + ".service"
 	if b.simulate {
-		log.Info("service create (simulated)", "name", name, "path", unitPath)
+		log.Info("service create (simulated)", "name", name, "path", path)
 		return nil
 	}
-	if err := os.WriteFile(unitPath, []byte(content), 0644); err != nil {
-		return fmt.Errorf("write unit %s: %w", unitPath, err)
+	if err := os.WriteFile(path, []byte(content), 0644); err != nil {
+		return fmt.Errorf("write unit %s: %w", path, err)
 	}
 	cmd := exec.Command("systemctl", "daemon-reload")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("systemctl daemon-reload: %s: %w", strings.TrimSpace(string(out)), err)
 	}
-	log.Info("service created", "name", name, "path", unitPath)
+	log.Info("service created", "name", name, "path", path)
 	return nil
 }
 

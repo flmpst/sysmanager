@@ -62,6 +62,15 @@ func main() {
 			os.Exit(1)
 		}
 
+		dbusPolicySrc := filepath.Join(filepath.Dir(binPath), "dist", "dbus-1", "system.d", "org.flmp.SysManager.conf")
+		dbusPolicyDst := "/etc/dbus-1/system.d/org.flmp.SysManager.conf"
+		if data, err := os.ReadFile(dbusPolicySrc); err == nil {
+			if err := os.WriteFile(dbusPolicyDst, data, 0644); err != nil {
+				fmt.Fprintf(os.Stderr, "sysmgr --install: write dbus policy: %v\n", err)
+				os.Exit(1)
+			}
+		}
+
 		for _, cmd := range [][]string{
 			{"systemctl", "daemon-reload"},
 			{"systemctl", "enable", "--now", "sysmgr"},

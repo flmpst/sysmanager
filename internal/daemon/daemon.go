@@ -5,7 +5,6 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/godbus/dbus/v5"
 	"codeberg.org/flmp/sysmanager/internal/backend/config"
 	"codeberg.org/flmp/sysmanager/internal/backend/fmpm"
 	"codeberg.org/flmp/sysmanager/internal/backend/packagekit"
@@ -16,6 +15,7 @@ import (
 	"codeberg.org/flmp/sysmanager/libsyscore/log"
 	"codeberg.org/flmp/sysmanager/libsyscore/restore"
 	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
+	"github.com/godbus/dbus/v5"
 )
 
 const (
@@ -105,10 +105,10 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 	snapMgr := restore.NewManager(snapDir, simulate)
 	hwBackend := hardware.New()
 
-	fmpmB := backends["fmpm"].(*fmpm.Backend)
-	pkB := backends["package"].(*packagekit.Backend)
-	configB := backends["config"].(*config.Backend)
-	svcB := backends["service"].(*service.Backend)
+	fmpmB, _ := backends["fmpm"].(*fmpm.Backend)
+	pkB, _ := backends["package"].(*packagekit.Backend)
+	configB, _ := backends["config"].(*config.Backend)
+	svcB, _ := backends["service"].(*service.Backend)
 
 	return &Daemon{
 		busMode:    mode,
@@ -175,6 +175,9 @@ func (d *Daemon) Start() error {
 
 func (d *Daemon) Stop() {
 	log.Info("daemon shutting down")
+	if d.fmpmB != nil {
+		d.fmpmB.Close()
+	}
 	if d.journal != nil {
 		d.journal.Close()
 	}
@@ -205,5 +208,3 @@ func (d *Daemon) checkAuth(method, target string) *dbus.Error {
 	}
 	return nil
 }
-
-

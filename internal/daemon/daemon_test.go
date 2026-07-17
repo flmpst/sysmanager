@@ -5,11 +5,11 @@ import (
 	"os"
 	"testing"
 
-	"github.com/godbus/dbus/v5"
 	cfgbackend "codeberg.org/flmp/sysmanager/internal/backend/config"
 	svcbackend "codeberg.org/flmp/sysmanager/internal/backend/service"
 	"codeberg.org/flmp/sysmanager/libsyscore/auth"
 	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
+	"github.com/godbus/dbus/v5"
 )
 
 func newTestDaemon(t *testing.T) *Daemon {

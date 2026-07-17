@@ -23,6 +23,7 @@ private:
     QPushButton *m_refreshBtn;
 
     void populateTable(const QJsonArray &txs);
+    void showDetails(const QString &txId);
 };
 
 #endif

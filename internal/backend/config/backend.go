@@ -96,7 +96,6 @@ func computeContent(current, param []byte, operation string) ([]byte, error) {
 	}
 }
 
-
 func (b *Backend) storeBackup(path string, content []byte) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

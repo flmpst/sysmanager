@@ -24,14 +24,14 @@ type sysInfo struct {
 }
 
 type hwEntry struct {
-	System         sysInfo        `json:"system,omitempty"`
-	GPU            []hwDevice    `json:"gpu,omitempty"`
-	Network        []hwDevice    `json:"network,omitempty"`
-	Audio          []hwDevice    `json:"audio,omitempty"`
-	CPU            *cpuEntry     `json:"cpu,omitempty"`
-	Memory         *memEntry     `json:"memory,omitempty"`
-	Filesystems    []fsEntry     `json:"filesystems,omitempty"`
-	VirtualMachine bool          `json:"virtual_machine,omitempty"`
+	System         sysInfo    `json:"system,omitempty"`
+	GPU            []hwDevice `json:"gpu,omitempty"`
+	Network        []hwDevice `json:"network,omitempty"`
+	Audio          []hwDevice `json:"audio,omitempty"`
+	CPU            *cpuEntry  `json:"cpu,omitempty"`
+	Memory         *memEntry  `json:"memory,omitempty"`
+	Filesystems    []fsEntry  `json:"filesystems,omitempty"`
+	VirtualMachine bool       `json:"virtual_machine,omitempty"`
 }
 
 type hwDevice struct {

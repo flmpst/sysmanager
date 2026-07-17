@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/godbus/dbus/v5"
 	"codeberg.org/flmp/sysmanager/libsyscore/log"
 	"codeberg.org/flmp/sysmanager/libsyscore/restore"
 	"codeberg.org/flmp/sysmanager/libsyscore/state"
 	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
+	"github.com/godbus/dbus/v5"
 )
 
 type commitResult struct {
@@ -55,7 +55,8 @@ func (d *Daemon) AddAction(txID, actionType, target, paramsJSON string) *dbus.Er
 		return dbus.MakeFailedError(fmt.Errorf("add action: %w", txErr))
 	}
 	log.Info("action added", "tx_id", txID, "action", actionType, "target", target)
-	d.logEvent(txID, "ActionAdded", fmt.Sprintf(`{"type":"%s","target":"%s"}`, actionType, target))
+	payload, _ := json.Marshal(map[string]string{"type": actionType, "target": target})
+	d.logEvent(txID, "ActionAdded", string(payload))
 	return nil
 }
 
@@ -89,13 +90,14 @@ func (d *Daemon) Commit(txID string) (string, *dbus.Error) {
 	start := time.Now()
 	if txErr := d.manager.Commit(tx); txErr != nil {
 		log.Warn("commit failed", "tx_id", txID, "err", txErr)
-		d.logEvent(txID, "CommitFailed", fmt.Sprintf(`{"error":"%s"}`, txErr.Error()))
+		payload, _ := json.Marshal(map[string]string{"error": txErr.Error()})
+		d.logEvent(txID, "CommitFailed", string(payload))
 		return "", dbus.MakeFailedError(fmt.Errorf("commit: %w", txErr))
 	}
 	duration := time.Since(start).Milliseconds()
 	res := commitResult{
-		Success:   true,
-		TxID:      txID,
+		Success:    true,
+		TxID:       txID,
 		DurationMs: duration,
 	}
 	b, jErr := json.MarshalIndent(res, "", "  ")
@@ -119,7 +121,8 @@ func (d *Daemon) Rollback(txID string) *dbus.Error {
 	d.logEvent(txID, "RollbackStarted", "")
 	if txErr := d.manager.Rollback(tx); txErr != nil {
 		log.Warn("rollback failed", "tx_id", txID, "err", txErr)
-		d.logEvent(txID, "RollbackFailed", fmt.Sprintf(`{"error":"%s"}`, txErr.Error()))
+		payload, _ := json.Marshal(map[string]string{"error": txErr.Error()})
+		d.logEvent(txID, "RollbackFailed", string(payload))
 		return dbus.MakeFailedError(fmt.Errorf("rollback: %w", txErr))
 	}
 	log.Info("rollback finished", "tx_id", txID, "result", "success")
@@ -472,13 +475,13 @@ func (d *Daemon) RepoSync() *dbus.Error {
 }
 
 var launchModules = map[string]string{
-	"display":  "kcmshell6 kcm_kscreen",
+	"display":          "kcmshell6 kcm_kscreen",
 	"display_fallback": "gnome-control-center display",
-	"user":     "systemsettings kcm_users",
-	"user_fallback": "gnome-control-center user-accounts",
-	"boot":     "kcmshell6 kcm_splash_screen",
-	"boot_fallback": "gnome-control-center boot",
-	"network":  "kcmshell6 kcm_networkmanagement",
+	"user":             "systemsettings kcm_users",
+	"user_fallback":    "gnome-control-center user-accounts",
+	"boot":             "kcmshell6 kcm_splash_screen",
+	"boot_fallback":    "gnome-control-center boot",
+	"network":          "kcmshell6 kcm_networkmanagement",
 	"network_fallback": "gnome-control-center network",
 }
 
@@ -500,18 +503,27 @@ func (d *Daemon) CreateService(name, content string) *dbus.Error {
 	if err := d.checkAuth("CreateService", name); err != nil {
 		return err
 	}
-	params, _ := json.Marshal(map[string]string{"content": content})
 
-	txID, txErr := d.BeginTransaction()
+	tx, txErr := d.manager.Begin()
 	if txErr != nil {
-		return txErr
+		return dbus.MakeFailedError(fmt.Errorf("begin: %w", txErr))
 	}
-	if txErr := d.AddAction(txID, "create_service", name, string(params)); txErr != nil {
-		return txErr
+	d.logEvent(tx.ID, "TransactionCreated", "")
+	act := transaction.Action{
+		Type:   transaction.ActionCreateService,
+		Target: name,
+		Params: map[string]string{"content": content},
 	}
-	if _, txErr := d.Commit(txID); txErr != nil {
+	if txErr := d.manager.AddAction(tx, act); txErr != nil {
+		return dbus.MakeFailedError(fmt.Errorf("add action: %w", txErr))
+	}
+	payload, _ := json.Marshal(map[string]string{"type": string(act.Type), "target": act.Target})
+	d.logEvent(tx.ID, "ActionAdded", string(payload))
+	if txErr := d.manager.Commit(tx); txErr != nil {
 		return dbus.MakeFailedError(fmt.Errorf("commit: %w", txErr))
 	}
+	commitPayload, _ := json.Marshal(map[string]string{"result": "success"})
+	d.logEvent(tx.ID, "CommitFinished", string(commitPayload))
 	log.Info("service created via DBus", "name", name)
 	return nil
 }

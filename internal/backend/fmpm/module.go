@@ -21,7 +21,7 @@ func (fmpmModule) Metadata() extension.ModuleMeta {
 }
 
 func (fmpmModule) NewBackend() (transaction.Backend, error) {
-	return New("/var/lib/fmpm", "/var/cache/fmpm"), nil
+	return New("/var/lib/fmpm", "/var/cache/fmpm")
 }
 
 func (fmpmModule) Diagnose() []extension.Problem {

@@ -50,23 +50,23 @@ type HardwareDevice struct {
 }
 
 type CPUInfo struct {
-	Model    string `json:"model,omitempty"`
-	Cores    int    `json:"cores,omitempty"`
-	Threads  int    `json:"threads,omitempty"`
-	MaxMHz   string `json:"max_mhz,omitempty"`
+	Model   string `json:"model,omitempty"`
+	Cores   int    `json:"cores,omitempty"`
+	Threads int    `json:"threads,omitempty"`
+	MaxMHz  string `json:"max_mhz,omitempty"`
 }
 
 type MemoryInfo struct {
-	TotalKB  int64 `json:"total_kb,omitempty"`
-	AvailKB  int64 `json:"avail_kb,omitempty"`
+	TotalKB int64 `json:"total_kb,omitempty"`
+	AvailKB int64 `json:"avail_kb,omitempty"`
 }
 
 type SystemInfo struct {
-	Hostname string `json:"hostname,omitempty"`
-	Kernel   string `json:"kernel,omitempty"`
-	OS       string `json:"os,omitempty"`
+	Hostname  string `json:"hostname,omitempty"`
+	Kernel    string `json:"kernel,omitempty"`
+	OS        string `json:"os,omitempty"`
 	OSVersion string `json:"os_version,omitempty"`
-	Arch     string `json:"arch,omitempty"`
+	Arch      string `json:"arch,omitempty"`
 }
 
 type FilesystemInfo struct {
@@ -78,7 +78,7 @@ type FilesystemInfo struct {
 }
 
 type HardwareState struct {
-	System         SystemInfo        `json:"system,omitempty"`
+	System         SystemInfo       `json:"system,omitempty"`
 	GPU            []HardwareDevice `json:"gpu,omitempty"`
 	Network        []HardwareDevice `json:"network,omitempty"`
 	Audio          []HardwareDevice `json:"audio,omitempty"`
@@ -89,12 +89,12 @@ type HardwareState struct {
 }
 
 type SystemState struct {
-	Packages   map[string]PackageState   `json:"packages"`
+	Packages   map[string]PackageState    `json:"packages"`
 	Configs    map[string]ConfigFileState `json:"configs"`
-	Services   map[string]ServiceState   `json:"services"`
-	Boot       BootState                 `json:"boot"`
-	Hardware   HardwareState             `json:"hardware"`
-	CapturedAt time.Time                 `json:"captured_at"`
+	Services   map[string]ServiceState    `json:"services"`
+	Boot       BootState                  `json:"boot"`
+	Hardware   HardwareState              `json:"hardware"`
+	CapturedAt time.Time                  `json:"captured_at"`
 }
 
 func NewSystemState() *SystemState {

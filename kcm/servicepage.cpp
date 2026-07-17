@@ -51,11 +51,17 @@ ServicePage::ServicePage(QDBusInterface *iface, QWidget *parent)
     connect(m_enableBtn, &QPushButton::clicked, this, [this]() { runServiceAction("enable"); });
     m_disableBtn = new QPushButton("Disable");
     connect(m_disableBtn, &QPushButton::clicked, this, [this]() { runServiceAction("disable"); });
+    m_maskBtn = new QPushButton("Mask");
+    connect(m_maskBtn, &QPushButton::clicked, this, [this]() { runServiceAction("mask"); });
+    m_unmaskBtn = new QPushButton("Unmask");
+    connect(m_unmaskBtn, &QPushButton::clicked, this, [this]() { runServiceAction("unmask"); });
 
     actions->addWidget(m_startBtn);
     actions->addWidget(m_stopBtn);
     actions->addWidget(m_enableBtn);
     actions->addWidget(m_disableBtn);
+    actions->addWidget(m_maskBtn);
+    actions->addWidget(m_unmaskBtn);
     layout->addLayout(actions);
 
     updateButtons();
@@ -143,8 +149,22 @@ void ServicePage::runServiceAction(const QString &action)
 void ServicePage::updateButtons()
 {
     bool hasSelection = m_tree->currentItem() != nullptr;
-    m_startBtn->setEnabled(hasSelection);
-    m_stopBtn->setEnabled(hasSelection);
-    m_enableBtn->setEnabled(hasSelection);
-    m_disableBtn->setEnabled(hasSelection);
+    bool running = false, enabled = false, masked = false;
+    if (hasSelection) {
+        QString name = m_tree->currentItem()->data(0, Qt::UserRole).toString();
+        for (const auto &si : m_services) {
+            if (si.name == name) {
+                running = si.running;
+                enabled = si.enabled;
+                masked = si.masked;
+                break;
+            }
+        }
+    }
+    m_startBtn->setEnabled(hasSelection && !running && !masked);
+    m_stopBtn->setEnabled(hasSelection && running);
+    m_enableBtn->setEnabled(hasSelection && !enabled && !masked);
+    m_disableBtn->setEnabled(hasSelection && enabled && !masked);
+    m_maskBtn->setEnabled(hasSelection && !masked);
+    m_unmaskBtn->setEnabled(hasSelection && masked);
 }

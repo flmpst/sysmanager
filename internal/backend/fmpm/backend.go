@@ -61,7 +61,7 @@ type Backend struct {
 	simRepos []simRepo
 }
 
-func New(root, cache string) *Backend {
+func New(root, cache string) (*Backend, error) {
 	b := &Backend{
 		simulate: os.Getenv("SYSMGR_SIMULATE_FMPM") == "1",
 		backup:   make(map[string]state.PackageState),
@@ -73,31 +73,32 @@ func New(root, cache string) *Backend {
 		ex := C.fmpm_executor_new(cRoot, cCache)
 		C.free(unsafe.Pointer(cRoot))
 		C.free(unsafe.Pointer(cCache))
-		if ex != nil {
-			b.executor = ex
-			dbPath := filepath.Join(root, "packages.db")
-			b.ensureReposTable(dbPath)
-		} else {
-			log.Warn("fmpm executor creation failed — falling back to simulated mode")
-			b.simulate = true
+		if ex == nil {
+			return nil, fmt.Errorf("fmpm: executor creation failed for root %s", root)
 		}
+		b.executor = ex
+		dbPath := filepath.Join(root, "packages.db")
+		b.ensureReposTable(dbPath)
 	}
-	return b
+	return b, nil
 }
 
 func (b *Backend) ensureReposTable(dbPath string) {
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
+		log.Warn("fmpm: open repo db", "path", dbPath, "err", err)
 		return
 	}
 	defer db.Close()
-	db.Exec(`CREATE TABLE IF NOT EXISTS repositories (
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS repositories (
 		name        TEXT PRIMARY KEY,
 		url         TEXT,
 		priority    INTEGER DEFAULT 0,
 		enabled     INTEGER DEFAULT 1,
 		local_path  TEXT DEFAULT ''
-	)`)
+	)`); err != nil {
+		log.Warn("fmpm: create repos table", "path", dbPath, "err", err)
+	}
 }
 
 func NewSimulated() *Backend {
@@ -109,8 +110,15 @@ func NewSimulated() *Backend {
 
 func (b *Backend) Name() string { return backendName }
 
+func (b *Backend) Close() {
+	if b.executor != nil {
+		C.fmpm_executor_free(b.executor)
+		b.executor = nil
+	}
+}
+
 func (b *Backend) CanHandle(act transaction.Action) bool {
-	return false
+	return act.Type == transaction.ActionInstall || act.Type == transaction.ActionRemove
 }
 
 func (b *Backend) NewAction(act transaction.Action) (transaction.ActionHandler, error) {
@@ -366,11 +374,11 @@ func (b *Backend) getAllKnownPackages() []string {
 
 func (b *Backend) RepoList() (string, error) {
 	if b.executor == nil {
-		b, err := json.Marshal(b.simRepos)
+		buf, err := json.Marshal(b.simRepos)
 		if err != nil {
 			return "[]", nil
 		}
-		return string(b), nil
+		return string(buf), nil
 	}
 	raw := cgoJSON(func() *C.char {
 		return C.fmpm_executor_repo_list(b.executor)

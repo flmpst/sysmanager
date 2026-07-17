@@ -5,16 +5,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/godbus/dbus/v5"
 	"codeberg.org/flmp/sysmanager/libsyscore/log"
+	"github.com/godbus/dbus/v5"
 )
 
 const (
-	pkBusName   = "org.freedesktop.PackageKit"
-	pkPath      = "/org/freedesktop/PackageKit"
-	pkIface     = "org.freedesktop.PackageKit"
-	pkTxIface   = "org.freedesktop.PackageKit.Transaction"
-	pkFilter    = "org.freedesktop.PackageKit.Filter"
+	pkBusName = "org.freedesktop.PackageKit"
+	pkPath    = "/org/freedesktop/PackageKit"
+	pkIface   = "org.freedesktop.PackageKit"
+	pkTxIface = "org.freedesktop.PackageKit.Transaction"
+	pkFilter  = "org.freedesktop.PackageKit.Filter"
 )
 
 func connect() (*dbus.Conn, error) {
