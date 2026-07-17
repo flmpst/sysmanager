@@ -47,7 +47,7 @@ Used by `AddAction`. Routed to backends via `transaction.Backend.CanHandle`.
 | `start`/`stop`    | unit name       | service    | — |
 | `mask`/`unmask`   | unit name       | service    | — |
 | `create_service`  | unit name       | service    | `content` (unit file, required) |
-| `modify_config`   | absolute path   | config     | `content` (required), `operation` (`replace`/`append`/`remove`, default `replace`), `mode` (octal string), `expected_checksum` (SHA256 of current content; conflict detection) |
+| `modify_config`   | absolute path   | config     | `content` (required unless `delete`), `operation` (`replace`/`append`/`remove`/`delete`, default `replace`), `mode` (octal string), `expected_checksum` (SHA256 of current content; conflict detection) |
 | `semantic_config` | value           | config     | `verb` (required, see below) |
 
 All mutating actions are **idempotent**: applying an action that would result
@@ -267,6 +267,37 @@ Severity: `error` | `warning` | `info`. Empty array means all checks passed.
 Collects system status, transaction history, package list, snapshots,
 diagnostics, services, os-release, dmesg errors, journal errors, and the
 sysmgr journal into a zip file. Returns the bundle path.
+
+### `BootTime() → String`
+
+Boot analysis from `systemd-analyze`: `{"summary","critical_chain","blame"}`
+(blame limited to the 15 slowest units).
+
+### `SystemDigest() → String`
+
+Weekly activity summary from the journal plus live state:
+
+```json
+{
+  "period_days": 7, "uptime_hours": 51.3,
+  "committed": 12, "rolled_back": 1, "failed": 0, "cancelled": 2,
+  "installs": 30, "removals": 4,
+  "snapshots": 5, "auto_snapshots": 3, "snap_free_bytes": 53687091200,
+  "anomalies": ["1 rollback(s) performed in the last 7 days"]
+}
+```
+
+### `GetUpdates() → String`
+
+Pending updates via PackageKit, categorized:
+
+```json
+[{"name":"openssl","version":"3.2.1-2","severity":"security","category":"security","summary":"..."}]
+```
+
+`category`: `security` | `kernel` | `normal`. `sysman update` applies them
+in one transaction (`--security-only` for just the security subset); the
+automatic pre-commit snapshot covers the update.
 
 ---
 

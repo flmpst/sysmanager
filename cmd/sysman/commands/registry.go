@@ -18,8 +18,13 @@ var tree = []Command{
 	},
 	{
 		Name:        "remove",
-		Description: "Remove a package",
-		Handler:     runSimple("remove"),
+		Description: "Remove a package (--purge also deletes its config files)",
+		Handler:     runRemove,
+	},
+	{
+		Name:        "update",
+		Description: "Apply pending updates, categorized (security/kernel/normal)",
+		Handler:     handleUpdate,
 	},
 	{
 		Name:        "enable",

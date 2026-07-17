@@ -312,3 +312,85 @@ func handleSystemReport(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	}
 	fmt.Printf("  diagnostic bundle: %s\n", path)
 }
+
+func handleSystemBootTime(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	var raw string
+	if err := dbusCall(obj, "BootTime").Store(&raw); err != nil {
+		Fatal("error: %v", err)
+	}
+	var info struct {
+		Summary       string `json:"summary"`
+		CriticalChain string `json:"critical_chain"`
+		Blame         string `json:"blame"`
+	}
+	if err := json.Unmarshal([]byte(raw), &info); err != nil {
+		Fatal("error: %v", err)
+	}
+	if info.Summary != "" {
+		fmt.Println("  " + info.Summary)
+	}
+	if info.CriticalChain != "" {
+		fmt.Println("\n  critical chain:")
+		for _, line := range strings.Split(info.CriticalChain, "\n") {
+			fmt.Println("   ", line)
+		}
+	}
+	if info.Blame != "" {
+		fmt.Println("\n  slowest units:")
+		for _, line := range strings.Split(info.Blame, "\n") {
+			fmt.Println("   ", line)
+		}
+	}
+}
+
+func handleSystemDigest(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	var raw string
+	if err := dbusCall(obj, "SystemDigest").Store(&raw); err != nil {
+		Fatal("error: %v", err)
+	}
+	var dg struct {
+		PeriodDays    int      `json:"period_days"`
+		UptimeHours   float64  `json:"uptime_hours"`
+		Committed     int      `json:"committed"`
+		RolledBack    int      `json:"rolled_back"`
+		Failed        int      `json:"failed"`
+		Cancelled     int      `json:"cancelled"`
+		Installs      int      `json:"installs"`
+		Removals      int      `json:"removals"`
+		Snapshots     int      `json:"snapshots"`
+		AutoSnapshots int      `json:"auto_snapshots"`
+		SnapFreeBytes int64    `json:"snap_free_bytes,omitempty"`
+		Anomalies     []string `json:"anomalies,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(raw), &dg); err != nil {
+		Fatal("error: %v", err)
+	}
+
+	fmt.Printf("  System digest (last %d days):\n\n", dg.PeriodDays)
+	if dg.UptimeHours > 0 {
+		fmt.Printf("    uptime:      %.1f hours\n", dg.UptimeHours)
+	}
+	fmt.Printf("    committed:   %d transactions\n", dg.Committed)
+	fmt.Printf("    packages:    %d installed, %d removed\n", dg.Installs, dg.Removals)
+	if dg.RolledBack > 0 {
+		fmt.Printf("    rolled back: %d\n", dg.RolledBack)
+	}
+	if dg.Failed > 0 {
+		fmt.Printf("    failed:      %d\n", dg.Failed)
+	}
+	if dg.Cancelled > 0 {
+		fmt.Printf("    cancelled:   %d\n", dg.Cancelled)
+	}
+	fmt.Printf("    snapshots:   %d (%d automatic)\n", dg.Snapshots, dg.AutoSnapshots)
+	if dg.SnapFreeBytes > 0 {
+		fmt.Printf("    snap free:   %s\n", bytesHuman(dg.SnapFreeBytes))
+	}
+	if len(dg.Anomalies) > 0 {
+		fmt.Println("\n  anomalies:")
+		for _, a := range dg.Anomalies {
+			fmt.Printf("    ! %s\n", a)
+		}
+	} else {
+		fmt.Println("\n  no anomalies detected.")
+	}
+}

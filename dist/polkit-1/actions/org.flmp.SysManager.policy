@@ -6,6 +6,16 @@
   <vendor_url>https://codeberg.org/flmp/sysmanager</vendor_url>
 
 
+  <action id="org.flmp.SysManager.BootTime">
+    <description>Show boot time analysis</description>
+    <message>Authentication is required to show boot time analysis</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
   <action id="org.flmp.SysManager.CreateDiagnosticBundle">
     <description>Create a diagnostic bundle</description>
     <message>Authentication is required to create a diagnostic bundle</message>
@@ -39,6 +49,16 @@
   <action id="org.flmp.SysManager.GetTransaction">
     <description>Inspect a transaction</description>
     <message>Authentication is required to inspect a transaction</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.GetUpdates">
+    <description>List pending system updates</description>
+    <message>Authentication is required to list pending system updates</message>
     <defaults>
       <allow_any>yes</allow_any>
       <allow_inactive>yes</allow_inactive>
@@ -149,6 +169,16 @@
   <action id="org.flmp.SysManager.SuggestPackage">
     <description>Suggest package names</description>
     <message>Authentication is required to suggest package names</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.SystemDigest">
+    <description>Show weekly activity summary</description>
+    <message>Authentication is required to show weekly activity summary</message>
     <defaults>
       <allow_any>yes</allow_any>
       <allow_inactive>yes</allow_inactive>

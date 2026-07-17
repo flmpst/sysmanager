@@ -32,6 +32,9 @@ func (a *modifyConfigAction) Validate(current *state.SystemState) error {
 	if !filepath.IsAbs(a.Target()) {
 		return fmt.Errorf("config: target must be an absolute path, got %s", a.Target())
 	}
+	if a.Params["operation"] == "delete" {
+		return nil
+	}
 	if a.Params == nil || a.Params["content"] == "" {
 		return fmt.Errorf("config: content parameter is required")
 	}
@@ -40,6 +43,11 @@ func (a *modifyConfigAction) Validate(current *state.SystemState) error {
 
 func (a *modifyConfigAction) Plan(current *state.SystemState) (*state.SystemState, error) {
 	path := a.Target()
+	if a.Params["operation"] == "delete" {
+		next := copyState(current)
+		delete(next.Configs, path)
+		return next, nil
+	}
 	paramContent := a.Params["content"]
 	mode := parseMode(a.Params["mode"])
 	operation := a.Params["operation"]
@@ -73,6 +81,9 @@ func (a *modifyConfigAction) Plan(current *state.SystemState) (*state.SystemStat
 
 func (a *modifyConfigAction) Apply(current *state.SystemState) (*state.SystemState, error) {
 	path := a.Target()
+	if a.Params["operation"] == "delete" {
+		return a.applyDelete(current)
+	}
 	paramContent := a.Params["content"]
 	mode := parseMode(a.Params["mode"])
 	operation := a.Params["operation"]
@@ -141,6 +152,32 @@ func (a *modifyConfigAction) Apply(current *state.SystemState) (*state.SystemSta
 		Checksum: fmt.Sprintf("%x", hash),
 		Mode:     mode,
 	}
+	return next, nil
+}
+
+// applyDelete removes a config file with backup so the transaction can be
+// rolled back. Deleting a nonexistent file is a no-op (idempotent).
+func (a *modifyConfigAction) applyDelete(current *state.SystemState) (*state.SystemState, error) {
+	path := a.Target()
+	if !a.b.simulate && runtime.GOOS == "linux" {
+		content, err := os.ReadFile(path)
+		if err == nil {
+			a.b.storeBackup(path, content)
+			if err := a.b.backupFile(path, content); err != nil {
+				return nil, fmt.Errorf("config: backup failed: %w", err)
+			}
+			if err := os.Remove(path); err != nil {
+				return nil, fmt.Errorf("config: delete %s: %w", path, err)
+			}
+			log.Info("config deleted", "path", path)
+		} else if !os.IsNotExist(err) {
+			return nil, fmt.Errorf("config: read %s: %w", path, err)
+		}
+	} else {
+		a.b.simulateApply(path, "(delete)")
+	}
+	next := copyState(current)
+	delete(next.Configs, path)
 	return next, nil
 }
 

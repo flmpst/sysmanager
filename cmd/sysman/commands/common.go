@@ -208,6 +208,61 @@ func runSimple(actType string) func(*dbus.Conn, dbus.BusObject, []string) {
 	}
 }
 
+// runRemove handles `sysman remove` with optional --purge (also deletes the
+// package's well-known config files, transactionally, with backup).
+func runRemove(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	if len(args) < 1 {
+		Fatal("usage: sysman remove <name> [--purge] [--no-suggest]")
+	}
+	purge := false
+	noSuggest := false
+	var names []string
+	for _, a := range args {
+		switch a {
+		case "--purge":
+			purge = true
+		case "--no-suggest":
+			noSuggest = true
+		default:
+			names = append(names, a)
+		}
+	}
+	if len(names) < 1 {
+		Fatal("usage: sysman remove <name> [--purge] [--no-suggest]")
+	}
+	if !noSuggest {
+		names = suggestNames(obj, names)
+	}
+
+	var actions []actionDef
+	for _, name := range names {
+		actions = append(actions, actionDef{Type: "remove", Target: name, Params: "{}"})
+	}
+	if purge {
+		for _, name := range names {
+			for _, candidate := range []string{
+				"/etc/" + name + ".conf",
+				"/etc/default/" + name,
+			} {
+				var existing string
+				if err := obj.Call(Iface+".ReadConfig", 0, candidate).Store(&existing); err == nil && existing != "" {
+					actions = append(actions, actionDef{
+						Type:   "modify_config",
+						Target: candidate,
+						Params: `{"operation":"delete"}`,
+					})
+				}
+			}
+		}
+	}
+
+	title := fmt.Sprintf("Will remove: %s", strings.Join(names, ", "))
+	if purge {
+		title += " (with config purge)"
+	}
+	RunMultiTx(obj, actions, title)
+}
+
 func suggestNames(obj dbus.BusObject, names []string) []string {
 	result := make([]string, len(names))
 	for i, name := range names {

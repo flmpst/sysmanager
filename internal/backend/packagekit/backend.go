@@ -221,3 +221,32 @@ func (b *Backend) RepoSync() error {
 	}
 	return syncRepos()
 }
+
+// UpdateInfo describes one pending update.
+type UpdateInfo struct {
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+	Arch     string `json:"arch,omitempty"`
+	Severity string `json:"severity"`
+	Category string `json:"category"`
+	Summary  string `json:"summary,omitempty"`
+}
+
+// GetUpdates lists pending updates categorized as security/kernel/normal.
+func (b *Backend) GetUpdates() ([]UpdateInfo, error) {
+	if b.simulate {
+		return []UpdateInfo{
+			{Name: "openssl", Version: "3.2.1-2", Severity: "security", Category: "security", Summary: "TLS library security fix"},
+			{Name: "linux", Version: "6.9.3-1", Severity: "normal", Category: "kernel", Summary: "Linux kernel"},
+		}, nil
+	}
+	entries, err := getUpdates()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]UpdateInfo, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, UpdateInfo(e))
+	}
+	return out, nil
+}

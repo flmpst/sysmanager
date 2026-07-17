@@ -204,8 +204,75 @@ func packageInfo(name string) (*RepoPkgInfo, error) {
 	return info, nil
 }
 
-func syncRepos() error {
-	log.Info("packagekit sync", "mode", "refresh-cache")
+// pkInfo severities from PackageKit's PkInfoEnum.
+const (
+	pkInfoLow          = 1
+	pkInfoEnhancement  = 2
+	pkInfoNormal       = 3
+	pkInfoBugfix       = 4
+	pkInfoImportant    = 5
+	pkInfoSecurity     = 6
+)
+
+type updateEntry struct {
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+	Arch     string `json:"arch,omitempty"`
+	Severity string `json:"severity"` // security | important | bugfix | normal | enhancement | low
+	Category string `json:"category"` // kernel | security | normal
+	Summary  string `json:"summary,omitempty"`
+}
+
+func pkSeverity(info uint32) string {
+	switch info {
+	case pkInfoSecurity:
+		return "security"
+	case pkInfoImportant:
+		return "important"
+	case pkInfoBugfix:
+		return "bugfix"
+	case pkInfoEnhancement:
+		return "enhancement"
+	case pkInfoLow:
+		return "low"
+	default:
+		return "normal"
+	}
+}
+
+func getUpdates() ([]updateEntry, error) {
+	pkgs, err := resolveTx("GetUpdates", uint64(0))
+	if err != nil {
+		return nil, err
+	}
+	var result []updateEntry
+	for _, p := range pkgs {
+		parts := strings.SplitN(p.PackageID, ";", 4)
+		if len(parts) < 2 {
+			continue
+		}
+		sev := pkSeverity(p.Info)
+		cat := "normal"
+		if sev == "security" {
+			cat = "security"
+		}
+		name := parts[0]
+		if name == "linux" || strings.HasPrefix(name, "linux-") || strings.Contains(name, "kernel") {
+			cat = "kernel"
+		}
+		e := updateEntry{Name: name, Version: parts[1], Severity: sev, Category: cat, Summary: p.Summary}
+		if len(parts) >= 3 {
+			e.Arch = parts[2]
+		}
+		result = append(result, e)
+	}
+	if result == nil {
+		result = []updateEntry{}
+	}
+	return result, nil
+}
+
+func syncRepos() error {	log.Info("packagekit sync", "mode", "refresh-cache")
 	conn, err := connect()
 	if err != nil {
 		return err

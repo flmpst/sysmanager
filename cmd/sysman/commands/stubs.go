@@ -22,6 +22,22 @@ func init() {
 			},
 		},
 		Command{
+			Name:        "channel",
+			Description: "Repository channels (stable/testing/nightly)",
+			Subcommands: []Command{
+				{Name: "list", Description: "List channels and current selection", Handler: handleChannelList},
+				{Name: "switch", Description: "Switch to a channel", Handler: handleChannelSwitch},
+			},
+		},
+		Command{
+			Name:        "migrate",
+			Description: "Export/import system profile for new machines",
+			Subcommands: []Command{
+				{Name: "export", Description: "Export installed packages (and configs) to a file", Handler: handleMigrateExport},
+				{Name: "import", Description: "Install packages and restore configs from a file", Handler: handleMigrateImport},
+			},
+		},
+		Command{
 			Name:        "network",
 			Description: "Network status and WiFi control (NetworkManager)",
 			Subcommands: []Command{
@@ -39,6 +55,8 @@ func init() {
 				{Name: "doctor", Description: "Run system diagnostics", Handler: handleSystemDoctor},
 				{Name: "repair", Description: "Attempt system repair", Handler: handleSystemRepair},
 				{Name: "report", Description: "Create diagnostic bundle (zip) for bug reports", Handler: handleSystemReport},
+				{Name: "boot-time", Description: "Show boot time analysis", Handler: handleSystemBootTime},
+				{Name: "digest", Description: "Weekly activity summary (transactions, packages, snapshots)", Handler: handleSystemDigest},
 			},
 		},
 		Command{

@@ -19,7 +19,7 @@
 
 ## Update System
 
-- [ ] Create Update Manager with security/normal/kernel update categorization and snapshot support
+- [x] Create Update Manager with security/normal/kernel update categorization and snapshot support (PackageKit GetUpdates + sysman update; auto pre-commit snapshot)
 
 ## Snapshot/Restore
 
@@ -123,12 +123,12 @@
 - [ ] User data migration: Migration Assistant for major upgrades (keep desktop settings, software list, SSH keys, browser config)
 - [ ] Crash feedback: opt-in report (version/hardware/log/stack) with privacy safeguards
 - [ ] Doc integration: show "why?" explanations in UI (source/license/permissions/size context)
-- [ ] App lifecycle: uninstall distinguishes keep config / delete config / full clean
+- [x] App lifecycle: uninstall distinguishes keep config / delete config (sysman remove vs remove --purge; full clean incl. home data open)
 - [ ] Backup: separate System Restore (rollback) from User Backup (Home, browser, game saves)
 - [ ] Software trust chain: display signature verified + build date in UI; never expose raw GPG keys to users
 - [ ] Developer Mode toggle: enables compilers/debuggers/containers/kernel headers/perf/strace
 - [x] System self-check: System Health dashboard (disk/SMART/memory/pkgdb/boot/recent errors) — Module.Diagnose() for service/config/packagekit/fmpm + daemon-level checks, Diagnose DBus method, sysman system doctor (SMART/pkgdb-verify still open)
-- [ ] Test channels via fbpc: stable/testing/nightly; channel switch is itself a transaction; prevent free mixing
+- [x] Test channels: stable/testing/nightly channel defs + sysman channel list/switch (switch removes other-channel repos, adds target, syncs; not yet a rollbackable transaction — repo backend is not transactional)
 - [ ] Define sane defaults up front: filesystem, browser, repo, firewall, update policy, auto-snapshot — they drive 80% of UX
 
 ## AI Explanation Layer (not decision layer)
@@ -185,18 +185,18 @@
 - [x] Per-transaction metadata: Reason field on Transaction (+ journal migration, SetReason DBus, sysman --reason flag, shown in history); Title/Author/CommitMessage/snapshot-ref open
 - [ ] Causality chain: draw cross-transaction "why system became this way" timeline (e.g., NVIDIA driver → initramfs → grub → reboot → kernel upgrade → broken), more useful than journalctl for users
 - [ ] Reason Tree: visualize SAT-solver result as dependency tree (OBS → ffmpeg→libx264, Qt6→..., PipeWire); click node → "why installed?" recursion — shows decisions, not just actions
-- [ ] System Digest (Wii Daily Log style): on boot / sysmanager open show friendly summary (installed/updated/snapshot/space/anomaly); normal vs developer mode detail levels
+- [x] System Digest: sysman system digest shows weekly summary (transactions/packages/snapshots/space/anomalies); GUI surface + on-boot trigger open
 - [ ] Weekly summary from real data: update/install counts, recovery count, uptime, disk growth, unused-app suggestions — not a fake "optimizer"
 - [ ] Anomaly digest: surface NVIDIA-reboot-needed / SMART wear / repeated crashes with [view reason] / [remind later]
 - [ ] Optional email digest (NAS / parents' PC / enterprise admin) — opt-in only; "Welcome back" greeting summarizing what happened during absence
 - [ ] Configuration Diff viewer: show before/after of /etc values (e.g., hostname, sshd Port) and file-level diffs in GUI
 - [ ] Health Check dashboard: CPU/memory/disk(SMART)/packages/snapshot/boot/security status with one-click fix
 - [ ] Dependency Graph: visualize SAT-resolved dependency tree (Steam → SDL → libdrm) expandable in GUI
-- [ ] Boot Analyzer: break down firmware/kernel/init/desktop boot times (Windows/macOS style)
+- [x] Boot Analyzer: sysman system boot-time (systemd-analyze summary/critical-chain/blame); GUI breakdown open
 - [ ] Package Explorer: per-package repo/maintainer/license/deps/size/files view (no `rpm -ql` needed)
 - [ ] Offline Repair (Recovery): repair package DB / boot / initramfs without network
 - [x] Diagnostic Bundle: generate report.zip (journal/dmesg/transaction/hardware/pkglist) for bug reports / issue upload (CreateDiagnosticBundle + sysman system report)
-- [ ] One-click migration: Export Profile (packages.json + config + user settings) / Import on new machine
+- [x] One-click migration: sysman migrate export/import (packages.json + configs; user settings/desktop prefs open)
 - [ ] Feature Profiles: Gaming (Steam/Gamemode/MangoHud/GPU driver), Developer (Go/Rust/Qt/Docker) — one-click enabling, distinct from software groups
 - [ ] Explain Mode: make every operation transparent (analyze deps → snapshot → install → update menu), with expandable "why" explanations
 
@@ -212,14 +212,6 @@
 ## Next Actions (priority order)
 
 - [ ] **SRE (System Recovery Environment)** — the remaining core pillar: minimal initramfs + busybox + sysman CLI recovery entry; enables root-filesystem snapshot rollback (currently refused in restore.Manager.Rollback); see "System Recovery Environment" section
-- [ ] **Update Manager** — security/normal/kernel categorization via PackageKit GetUpdates + transactional `sysman update`; auto-snapshot already in place (selected for next batch)
-- [ ] **Extension provider abstraction** — AGENTS.md phase 1.1: pull ExtensionProvider out of Registry so built-in becomes one provider; paves the way for RPC extensions (selected for next batch)
-- [ ] **System digest** — `sysman system digest`: weekly summary from journal (installs/updates/rollbacks/snapshots) + disk/anomalies (selected for next batch)
-- [ ] **Migrate export/import** — `sysman migrate export|import`: packages.json + tracked configs for new-machine restore (selected for next batch)
-- [ ] **Test channels** — `sysman channel list|switch stable|testing|nightly` via channel defs YAML + transactional repo switch (selected for next batch)
-- [ ] **remove --purge** — `sysman remove --purge`: drop package plus its tracked config files (selected for next batch)
-- [ ] **Transaction diff viewer** — `sysman transaction diff <id>`: file-level unified diff via existing diff engine (selected for next batch)
-- [ ] **Boot analyzer** — `sysman system boot-time`: systemd-analyze + critical-chain wrapper (selected for next batch)
 - [ ] **WSL/Linux integration test** — run sysmgr daemon on real DBus session bus, walk through begin→add→preview→commit→rollback→history with sysman CLI, verify service backend calls systemctl on real units
 
 ### Completed (kept for reference)
@@ -240,3 +232,11 @@
 - [x] **Transaction metadata** — Reason field + journal migration + SetReason + --reason flag
 - [x] **Diagnostic bundle** — CreateDiagnosticBundle zip + sysman system report
 - [x] **Software profiles** — sysman profile list/show/enable with builtin developer/gaming + YAML dir
+- [x] **Update Manager** — GetUpdates (security/kernel/normal) + sysman update [--security-only], auto-snapshot covers it
+- [x] **Extension provider abstraction** — ExtensionProvider interface; BuiltinProvider auto-registered; GetAll aggregates all providers (phase 1.1 done, RPC provider is phase 2.0)
+- [x] **System digest** — SystemDigest + sysman system digest with anomalies
+- [x] **Migrate export/import** — sysman migrate export [--with-configs] / import, single transaction
+- [x] **Test channels** — sysman channel list/switch with YAML defs; repo switch not yet rollbackable (noted)
+- [x] **remove --purge** — config delete operation (backup+rollback) + purge of /etc/<name>.conf, /etc/default/<name>
+- [x] **Transaction diff viewer** — sysman transaction diff <id>
+- [x] **Boot analyzer** — BootTime + sysman system boot-time

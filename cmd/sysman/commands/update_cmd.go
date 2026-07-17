@@ -1,0 +1,106 @@
+package commands
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/godbus/dbus/v5"
+)
+
+type updateInfo struct {
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+	Arch     string `json:"arch,omitempty"`
+	Severity string `json:"severity"`
+	Category string `json:"category"`
+	Summary  string `json:"summary,omitempty"`
+}
+
+func handleUpdate(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	securityOnly := false
+	for _, a := range args {
+		if a == "--security-only" {
+			securityOnly = true
+		}
+	}
+
+	var raw string
+	if err := dbusCall(obj, "GetUpdates").Store(&raw); err != nil {
+		Fatal("error: %v", err)
+	}
+	var updates []updateInfo
+	if err := json.Unmarshal([]byte(raw), &updates); err != nil {
+		Fatal("error: %v", err)
+	}
+	if len(updates) == 0 {
+		fmt.Println("  system is up to date")
+		return
+	}
+
+	var security, kernel, normal []updateInfo
+	for _, u := range updates {
+		switch u.Category {
+		case "security":
+			security = append(security, u)
+		case "kernel":
+			kernel = append(kernel, u)
+		default:
+			normal = append(normal, u)
+		}
+	}
+
+	printGroup := func(title string, us []updateInfo) {
+		if len(us) == 0 {
+			return
+		}
+		fmt.Printf("  %s (%d):\n", title, len(us))
+		for _, u := range us {
+			sev := ""
+			if u.Severity != "normal" {
+				sev = " [" + u.Severity + "]"
+			}
+			fmt.Printf("    %-28s %s%s\n", u.Name, u.Version, sev)
+		}
+	}
+	printGroup("security", security)
+	printGroup("kernel", kernel)
+	printGroup("normal", normal)
+
+	var selected []updateInfo
+	if securityOnly {
+		selected = security
+		if len(selected) == 0 {
+			fmt.Println("\n  no security updates")
+			return
+		}
+		fmt.Printf("\n  applying %d security update(s) only\n", len(selected))
+	} else {
+		selected = updates
+		fmt.Printf("\n  %d update(s) total — a snapshot is taken automatically before commit\n", len(selected))
+	}
+
+	var actions []actionDef
+	for _, u := range selected {
+		actions = append(actions, actionDef{Type: "install", Target: u.Name, Params: "{}"})
+	}
+	if TxReason == "" {
+		if securityOnly {
+			TxReason = "security updates"
+		} else {
+			TxReason = "system update"
+		}
+	}
+	RunMultiTx(obj, actions, fmt.Sprintf("Will update: %s", joinNames(selected)))
+}
+
+func joinNames(us []updateInfo) string {
+	names := make([]string, 0, len(us))
+	for _, u := range us {
+		names = append(names, u.Name)
+	}
+	if len(names) > 8 {
+		return strings.Join(names[:8], ", ") + fmt.Sprintf(" (+%d more)", len(names)-8)
+	}
+	return strings.Join(names, ", ")
+}

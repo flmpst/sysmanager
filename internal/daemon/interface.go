@@ -3,8 +3,12 @@ package daemon
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/exec"
+	"strings"
 	"time"
 
+	"codeberg.org/flmp/sysmanager/internal/backend/packagekit"
 	"codeberg.org/flmp/sysmanager/libsyscore/extension"
 	"codeberg.org/flmp/sysmanager/libsyscore/log"
 	"codeberg.org/flmp/sysmanager/libsyscore/restore"
@@ -577,6 +581,144 @@ func (d *Daemon) NetworkScan(sender dbus.Sender) *dbus.Error {
 	}
 	log.Info("wifi scan requested")
 	return nil
+}
+
+func (d *Daemon) BootTime(sender dbus.Sender) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "BootTime", ""); err != nil {
+		return "", err
+	}
+	type bootInfo struct {
+		Summary       string `json:"summary"`
+		CriticalChain string `json:"critical_chain"`
+		Blame         string `json:"blame"`
+	}
+	var info bootInfo
+	if out, err := exec.Command("systemd-analyze").Output(); err == nil {
+		info.Summary = strings.TrimSpace(string(out))
+	}
+	if out, err := exec.Command("systemd-analyze", "critical-chain").Output(); err == nil {
+		info.CriticalChain = strings.TrimSpace(string(out))
+	}
+	if out, err := exec.Command("systemd-analyze", "blame").Output(); err == nil {
+		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+		if len(lines) > 15 {
+			lines = lines[:15]
+		}
+		info.Blame = strings.Join(lines, "\n")
+	}
+	if info.Summary == "" && info.CriticalChain == "" && info.Blame == "" {
+		return "", dbus.MakeFailedError(fmt.Errorf("systemd-analyze not available"))
+	}
+	b, jErr := json.MarshalIndent(info, "", "  ")
+	if jErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	return string(b), nil
+}
+
+func (d *Daemon) SystemDigest(sender dbus.Sender) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "SystemDigest", ""); err != nil {
+		return "", err
+	}
+
+	type digest struct {
+		PeriodDays      int      `json:"period_days"`
+		UptimeHours     float64  `json:"uptime_hours"`
+		Committed       int      `json:"committed"`
+		RolledBack      int      `json:"rolled_back"`
+		Failed          int      `json:"failed"`
+		Cancelled       int      `json:"cancelled"`
+		Installs        int      `json:"installs"`
+		Removals        int      `json:"removals"`
+		Snapshots       int      `json:"snapshots"`
+		AutoSnapshots   int      `json:"auto_snapshots"`
+		SnapFreeBytes   int64    `json:"snap_free_bytes,omitempty"`
+		Anomalies       []string `json:"anomalies,omitempty"`
+	}
+
+	dg := digest{PeriodDays: 7, Anomalies: []string{}}
+	cutoff := time.Now().Add(-time.Duration(dg.PeriodDays) * 24 * time.Hour)
+
+	if data, err := os.ReadFile("/proc/uptime"); err == nil {
+		var up float64
+		if _, err := fmt.Sscanf(string(data), "%f", &up); err == nil {
+			dg.UptimeHours = float64(int(up/360) ) / 10
+		}
+	}
+
+	txs, txErr := d.manager.History()
+	if txErr == nil {
+		for _, tx := range txs {
+			if tx.CreatedAt.Before(cutoff) {
+				continue
+			}
+			switch tx.Status {
+			case transaction.StatusCommitted:
+				dg.Committed++
+			case transaction.StatusRolledBack:
+				dg.RolledBack++
+			case transaction.StatusFailed:
+				dg.Failed++
+			case transaction.StatusCancelled:
+				dg.Cancelled++
+			}
+			for _, a := range tx.Actions {
+				switch a.Type {
+				case transaction.ActionInstall:
+					dg.Installs++
+				case transaction.ActionRemove:
+					dg.Removals++
+				}
+			}
+		}
+	}
+	if dg.Failed > 0 {
+		dg.Anomalies = append(dg.Anomalies, fmt.Sprintf("%d transaction(s) failed in the last %d days", dg.Failed, dg.PeriodDays))
+	}
+	if dg.RolledBack > 0 {
+		dg.Anomalies = append(dg.Anomalies, fmt.Sprintf("%d rollback(s) performed in the last %d days", dg.RolledBack, dg.PeriodDays))
+	}
+
+	if d.snapMgr != nil {
+		if snaps, err := d.snapMgr.List(); err == nil {
+			dg.Snapshots = len(snaps)
+			for _, s := range snaps {
+				if s.Auto {
+					dg.AutoSnapshots++
+				}
+			}
+		}
+		if free := d.snapMgr.FreeSpace(); free >= 0 {
+			dg.SnapFreeBytes = free
+			if free < 1<<30 {
+				dg.Anomalies = append(dg.Anomalies, fmt.Sprintf("snapshots filesystem critically low: %d MiB free", free/(1<<20)))
+			}
+		}
+	}
+
+	b, jErr := json.MarshalIndent(dg, "", "  ")
+	if jErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	return string(b), nil
+}
+
+func (d *Daemon) GetUpdates(sender dbus.Sender) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "GetUpdates", ""); err != nil {
+		return "", err
+	}
+	updates, err := d.pkB.GetUpdates()
+	if err != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("get updates: %w", err))
+	}
+	if updates == nil {
+		updates = []packagekit.UpdateInfo{}
+	}
+	b, jErr := json.MarshalIndent(updates, "", "  ")
+	if jErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	return string(b), nil
 }
 
 var launchModules = map[string]string{

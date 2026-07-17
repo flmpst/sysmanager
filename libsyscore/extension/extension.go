@@ -23,23 +23,66 @@ type Module interface {
 	Diagnose() []Problem
 }
 
-var modules []Module
+// ExtensionProvider is the only bridge between the core and module sources.
+// Built-in (compile-time init) modules are one provider; future providers
+// (JSON-RPC over unix socket, DBus-discovered) implement the same interface.
+type ExtensionProvider interface {
+	List() []Module
+}
 
+// BuiltinProvider serves modules registered at compile time via init().
+type BuiltinProvider struct{}
+
+func (BuiltinProvider) List() []Module { return builtinModules }
+
+var (
+	builtinModules []Module
+	providers      []ExtensionProvider
+)
+
+func init() {
+	RegisterProvider(BuiltinProvider{})
+}
+
+// Register adds a compile-time module to the builtin provider.
 func Register(m Module) {
-	for _, existing := range modules {
+	for _, existing := range builtinModules {
 		if existing.Metadata().ID == m.Metadata().ID {
 			return
 		}
 	}
-	modules = append(modules, m)
+	builtinModules = append(builtinModules, m)
 }
 
+// RegisterProvider adds a module source (e.g. a future RPC provider).
+func RegisterProvider(p ExtensionProvider) {
+	providers = append(providers, p)
+}
+
+// Providers returns all registered module sources.
+func Providers() []ExtensionProvider {
+	return providers
+}
+
+// GetAll aggregates modules from every registered provider.
 func GetAll() []Module {
-	return modules
+	var out []Module
+	seen := make(map[string]bool)
+	for _, p := range providers {
+		for _, m := range p.List() {
+			id := m.Metadata().ID
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 func Find(id string) Module {
-	for _, m := range modules {
+	for _, m := range GetAll() {
 		if m.Metadata().ID == id {
 			return m
 		}
