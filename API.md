@@ -1,6 +1,6 @@
 # SysManager DBus Interface — Public API
 
-> **Version**: 0.1 (pre-1.0)
+> **Version**: 0.6 (pre-1.0)
 > **Bus name**: `org.flmp.SysManager`
 > **Object path**: `/org/flmp/SysManager`
 > **Interface**: `org.flmp.SysManager`
@@ -10,116 +10,266 @@
 This interface is **Public API**. Pre-1.0: refactoring allowed with migration path.
 Post-1.0: backward compatibility enforced. Prefer appending methods over modifying.
 
+## Access control
+
+The daemon runs as root on the system bus. Access is restricted by a DBus policy
+(`dist/dbus-1/system.d/org.flmp.SysManager.conf`) allowing only root to own,
+send to, and receive from `org.flmp.SysManager`. Polkit-based per-action
+authorization is planned (see `libsyscore/auth`, currently `AllowAll`).
+
+## Conventions
+
+- Methods returning "String" return JSON-encoded payloads unless stated otherwise.
+- All errors are DBus errors with human-readable, context-prefixed messages,
+  e.g. `"commit: no backend can handle action install:firefox"`.
+- All JSON field names are snake_case.
+
+## Action types
+
+Used by `AddAction`. Routed to backends via `transaction.Backend.CanHandle`.
+
+| Type              | Target          | Handled by | Params |
+|-------------------|-----------------|------------|--------|
+| `install`         | package name    | packagekit/fmpm | `version`, `arch`, `source` (all optional) |
+| `remove`          | package name    | packagekit/fmpm | — |
+| `enable`/`disable`| unit name       | service    | — |
+| `start`/`stop`    | unit name       | service    | — |
+| `mask`/`unmask`   | unit name       | service    | — |
+| `create_service`  | unit name       | service    | `content` (unit file, required) |
+| `modify_config`   | absolute path   | config     | `content` (required), `operation` (`replace`/`append`/`remove`, default `replace`), `mode` (octal string), `expected_checksum` (SHA256 of current content; conflict detection) |
+| `semantic_config` | value           | config     | `verb` (required, see below) |
+
+All mutating actions are **idempotent**: applying an action that would result
+in no state change produces an empty diff and skips backend side effects.
+
+### `semantic_config` verbs
+
+| Verb           | Target    | Extra params | Notes |
+|----------------|-----------|--------------|-------|
+| `set_hostname` | hostname  | —            | RFC 1123 validated; writes `/etc/hostname` + `/etc/hosts` |
+| `set_timezone` | Area/City | —            | via `timedatectl` |
+| `set_locale`   | locale    | —            | via `update-locale` |
+| `set_keymap`   | keymap    | —            | via `localectl` |
+| `set_ntp`      | true/false/1/0 | —       | via `timedatectl` |
+| `add_dns` / `remove_dns` | IP | —        | exact `nameserver` line match in `/etc/resolv.conf` |
+| `add_hosts`    | IP        | `hostname`   | exact entry match in `/etc/hosts` |
+| `remove_hosts` | IP        | —            | removes all lines with that IP |
+
+Service unit names are validated: only `[a-zA-Z0-9_.@-]` and `:` are allowed;
+`/`, `\`, `..` are rejected (unit files are written directly under
+`/etc/systemd/system/`).
+
 ---
 
-## Methods
+## Transaction methods
 
 ### `BeginTransaction() → String`
 
-Creates a new pending transaction and returns its ID.
+Creates a new pending transaction and returns its ID
+(e.g. `"tx-1741698000000-1"`).
 
-**Returns**: transaction ID (e.g. `"tx-1741698000000-1"`)
+**Errors**: journal write failure.
 
-**Errors**:
-- journal write failure
+### `AddAction(tx_id: String, action_type: String, target: String, params_json: String) → void`
 
----
+Adds a validated action to a pending transaction. `params_json` is a JSON
+object; pass `"{}"` or `""` for no params.
 
-### `AddAction(tx_id: String, action_type: String, target: String) → void`
-
-Adds an action to a pending transaction (without extra params).
-Equivalent to `AddActionWithParams(tx_id, action_type, target, "{}")`.
-
-### `AddActionWithParams(tx_id: String, action_type: String, target: String, params_json: String) → void`
-
-Adds an action to a pending transaction with typed parameters.
-Actions are validated against registered backends before being accepted.
-
-**Params**:
-
-| Param        | Type   | Description                         |
-|-------------|--------|-------------------------------------|
-| tx_id       | String | Transaction ID from BeginTransaction |
-| action_type | String | One of: `install`, `remove`, `enable`, `disable`, `modify_config` |
-| target      | String | Package name, service name, or config path |
-| params_json | String | JSON object with action-specific params |
-
-**Action-specific params** (`params_json`):
-
-| Action Type    | Param              | Description                                    |
-|---------------|-------------------|------------------------------------------------|
-| `modify_config` | `content`         | New file content (required)                    |
-| `modify_config` | `mode`            | File mode as octal string, e.g. `"0644"` (optional) |
-| `modify_config` | `expected_checksum` | SHA256 of expected current content (conflict detection) |
-
-**Errors**:
-- transaction not found
-- transaction is not pending
-- backend validation failed
-- invalid params JSON
-
----
+**Errors**: transaction not found / not pending, backend validation failed,
+invalid params JSON.
 
 ### `Preview(tx_id: String) → String`
 
-Computes the state diff that would result from committing the transaction.
-Does not modify system state.
+Computes the state diff of committing the transaction. Does not modify the
+system. Returns a JSON `Diff` object (see schema).
 
-**Returns**: JSON-encoded `Diff` object (see schema below).
+**Errors**: transaction not found / not pending.
 
-**Errors**:
-- transaction not found
-- transaction is not pending
+### `Commit(tx_id: String) → String`
 
----
+Applies all actions through their backends, captures the resulting state, and
+marks the transaction committed.
 
-### `Commit(tx_id: String) → void`
+Before applying, an **automatic btrfs snapshot** of `/` is created
+(description `auto: pre-commit <tx_id>`) unless `SYSMGR_AUTO_SNAPSHOT=0`.
+Automatic snapshots are pruned to the newest 3, or the newest 1 when the
+snapshots filesystem has less than 1 GiB free. Snapshot failures never abort
+the commit.
 
-Applies all actions in the transaction through their respective backends,
-captures the resulting system state, and records the transaction as committed.
+**Returns**: `{"success": true, "transaction_id": "...", "duration_ms": 123}`
 
-**Errors**:
-- transaction not found
-- transaction is not pending
-- a backend could not handle an action
-
----
+**Errors**: transaction not found / not pending, backend apply failure.
+On config conflict (`expected_checksum` mismatch) the error message contains
+`conflict:`; retry without the checksum to force.
 
 ### `Rollback(tx_id: String) → void`
 
-Reverses all actions in reverse order through their respective backends.
-Only applicable to committed transactions.
+Reverts all actions of a committed transaction in reverse order.
 
-**Errors**:
-- transaction not found
-- transaction is not committed
-- a backend rollback failed
+**Errors**: transaction not found / not committed, backend revert failure,
+or any action in the transaction is marked not rollbackable.
 
----
+**Rollback boundary**: every current action type (package install/remove,
+service enable/disable/start/stop/mask/unmask, config modify, semantic
+config, create_service) is fully rollbackable. The boundary explicitly
+**excludes**: user home data, application databases, firmware, external
+devices, and the root filesystem as a whole (snapshot rollback of `/` is
+refused until the SRE exists). Action handlers declare `Rollbackable() =
+false` for out-of-boundary operations; `Rollback` then refuses the whole
+transaction instead of leaving the system in an unknown state.
+
+### `CancelTransaction(tx_id: String) → void`
+
+Cancels a pending transaction. Status becomes `cancelled`.
+
+### `GetTransaction(tx_id: String) → String`
+
+Returns the full `Transaction` object (see schema).
 
 ### `History() → String`
 
-Returns all transactions ordered by creation time (newest first).
+Returns all transactions as a JSON array, newest first (`[]` when empty).
 
-**Returns**: JSON array of `Transaction` objects (see schema below).
-Returns `[]` if no transactions exist.
+---
+
+## Service methods
+
+### `ListServices() → String`
+
+JSON array of `ServiceState` merged from systemd and committed transactions:
+`[{"name","enabled","running","masked","description"}]`.
+
+### `CreateService(name: String, content: String) → void`
+
+Creates a systemd unit file transactionally (internally runs a
+begin/add/commit cycle with action type `create_service`).
+
+### `DaemonReload() → void`
+
+Runs `systemctl daemon-reload`.
+
+---
+
+## Config methods
+
+### `ReadConfig(path: String) → String`
+
+Returns the raw content of a config file. The daemon reads as root; restrict
+to root via the DBus policy.
+
+---
+
+## Package methods
+
+Package install/remove inside transactions is handled by the packagekit or
+fmpm backend. The following methods query repository state directly.
+
+### `SearchPackages(query: String) → String`
+
+JSON array: `[{"name","version","architecture","description","repository"}]`.
+Empty query returns `[]`.
+
+### `PackageInfo(name: String) → String`
+
+Single package object (same shape as search entries).
+
+### `ListInstalledPackages() → String`
+
+JSON array of `[{"name","version"}]` from the last committed state, with
+versions refreshed from the repository when available.
+
+### `SuggestPackage(name: String) → (String, Bool)`
+
+Returns (JSON array of `{"name","score"}`, whether the name or suggestions
+are known). Used by the CLI for "did you mean" hints.
+
+### `RepoList() → String`
+
+JSON array of repositories: `[{"name","url","priority"}]`.
+
+### `RepoAdd(name: String, url: String, priority: Int32) → void`
+
+### `RepoRemove(name: String) → void`
+
+### `RepoSync() → void`
+
+Refreshes repository metadata.
+
+---
+
+## Snapshot methods
+
+btrfs subvolume snapshots managed by `libsyscore/restore`. Metadata lives in
+`<snapshots_dir>/snapshots.json` (default `/.snapshots/`).
+
+### `CreateSnapshot(description: String) → String`
+
+Creates a read-only snapshot of `/` and returns the snapshot ID
+(e.g. `"snap-1741698000000000000"`).
+
+### `ListSnapshots() → String`
+
+JSON array: `[{"id","description","subvol","snapshot_dir","created_at","read_only","auto"}]`.
+`auto` marks pre-commit automatic snapshots.
+
+### `GetSnapshotInfo(id: String) → String`
+
+Single snapshot object.
+
+**Errors**: snapshot not found.
+
+### `RollbackSnapshot(id: String) → void`
+
+Replaces the snapshot's subvolume with the snapshot contents.
+
+**Errors**: refuses to roll back `/` (root filesystem) until the recovery
+environment (SRE) exists; use the recovery environment for OS rollback.
+
+### `DeleteSnapshot(id: String) → void`
+
+---
+
+## System information & diagnostics
+
+### `SystemStatus() → String`
+
+JSON hardware/system overview: `{"system","cpu","memory","gpu","network","audio","filesystems","virtual_machine"}`.
+
+### `Diagnose() → String`
+
+Runs every module's `Diagnose()` plus daemon-level checks (journal
+availability, snapshot filesystem space). Returns a JSON array:
+
+```json
+[{"module_id":"service","severity":"error","title":"systemd is not reachable","detail":"...","fix_hint":"..."}]
+```
+
+Severity: `error` | `warning` | `info`. Empty array means all checks passed.
+
+---
+
+## Launcher
+
+### `LaunchModule(name: String) → String`
+
+Returns the shell command for the DE-native settings module
+(e.g. `display` → `kcmshell6 kcm_kscreen`, falling back to
+`<name>_fallback` for GNOME). The caller executes it.
+
+**Errors**: unknown module.
 
 ---
 
 ## JSON Schemas
 
-### Transaction (as stored in journal)
+### Transaction
 
 ```json
 {
   "id": "tx-1741698000000-1",
   "status": "committed",
   "actions": [
-    {
-      "type": "install",
-      "target": "firefox",
-      "params": {}
-    }
+    { "type": "install", "target": "firefox", "params": {} }
   ],
   "state_before": { "packages": {}, "configs": {}, "services": {}, "boot": {}, "hardware": {} },
   "state_after":  { "packages": {}, "configs": {}, "services": {}, "boot": {}, "hardware": {} },
@@ -128,7 +278,7 @@ Returns `[]` if no transactions exist.
 }
 ```
 
-Status values: `pending` | `committed` | `rolled_back` | `failed`
+Status values: `pending` | `committed` | `rolled_back` | `cancelled` | `failed`
 
 ### Diff (returned by Preview)
 
@@ -139,33 +289,26 @@ Status values: `pending` | `committed` | `rolled_back` | `failed`
       "type": "added",
       "component": "packages",
       "key": "firefox",
-      "after": {
-        "name": "firefox",
-        "version": "130.0",
-        "arch": "x86_64",
-        "source": "official",
-        "essential": false
-      }
+      "after": { "name": "firefox", "version": "130.0", "arch": "x86_64", "source": "official", "essential": false }
     },
     {
       "type": "changed",
       "component": "configs",
       "key": "/etc/ssh/sshd_config",
-      "before": { "path": "/etc/ssh/sshd_config", "checksum": "abc123" },
-      "after":  { "path": "/etc/ssh/sshd_config", "checksum": "def456" }
+      "field": "content",
+      "body": "@@ -1,3 +1,3 @@\n-Port 22\n+Port 2222"
     },
     {
       "type": "removed",
       "component": "packages",
       "key": "qt5",
-      "before": { "name": "qt5", "version": "5.15", "arch": "x86_64", "source": "official" }
+      "before": { "name": "qt5", "version": "5.15" }
     }
   ]
 }
 ```
 
 Diff entry types: `added` | `removed` | `changed`
-
 Components: `packages` | `configs` | `services`
 
 ---
@@ -176,14 +319,15 @@ Components: `packages` | `configs` | `services`
 1. BeginTransaction()
    → "tx-1741698000000-1"
 
-2. AddAction("tx-1741698000000-1", "install", "firefox")
+2. AddAction("tx-1741698000000-1", "install", "firefox", "{}")
    → (ok)
 
 3. Preview("tx-1741698000000-1")
    → {"entries":[{"type":"added","component":"packages","key":"firefox",...}]}
 
 4. Commit("tx-1741698000000-1")
-   → (ok)
+   → {"success":true,"transaction_id":"tx-1741698000000-1","duration_ms":812}
+   (auto snapshot "snap-..." created beforehand)
 
 5. History()
    → [{"id":"tx-1741698000000-1","status":"committed",...}]
@@ -191,21 +335,9 @@ Components: `packages` | `configs` | `services`
 
 ---
 
-## Error convention
-
-All methods return a DBus error on failure. The error message is a human-readable
-string prefixed with context, e.g.:
-
-- `"get tx: transaction tx-xxx not found"`
-- `"commit: no backend could handle action install:firefox"`
-
-Callers should inspect error messages for diagnosis.
-
----
-
 ## Future additions (planned, not stable)
 
-The following methods are under consideration and **not yet part of the public API**:
-
+- Polkit authorization per method/action (replacing `AllowAll`)
 - `DescribeTransaction(tx_id)` — human-readable summary
 - `PurgeHistory(before_timestamp)` — journal cleanup
+- Recovery environment (SRE) integration for root filesystem rollback

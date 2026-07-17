@@ -323,24 +323,53 @@ func (a *semanticAction) applyTimezone(current *state.SystemState) (*state.Syste
 
 // --- DNS ---
 
+// hasNameserver reports whether /etc/resolv.conf content already contains an
+// exact "nameserver <ip>" entry (no substring false-positives).
+func hasNameserver(content, ip string) bool {
+	for _, line := range strings.Split(content, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[0] == "nameserver" && fields[1] == ip {
+			return true
+		}
+	}
+	return false
+}
+
+func removeNameserver(content, ip string) string {
+	var kept []string
+	for _, line := range strings.Split(content, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[0] == "nameserver" && fields[1] == ip {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n")
+}
+
+// hasHostsEntry reports whether /etc/hosts content already contains an exact
+// "<ip>\t<hostname>" (or whitespace-separated) entry.
+func hasHostsEntry(content, ip, hostname string) bool {
+	for _, line := range strings.Split(content, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[0] == ip && fields[1] == hostname {
+			return true
+		}
+	}
+	return false
+}
+
 func (a *semanticAction) planDNS(next *state.SystemState) (*state.SystemState, error) {
 	ip := a.Target()
 	resolv := a.readFile("/etc/resolv.conf")
 	var newContent string
 	if a.Params["verb"] == "add_dns" {
 		newContent = string(resolv)
-		if !strings.Contains(newContent, ip) {
+		if !hasNameserver(newContent, ip) {
 			newContent = strings.TrimSpace(newContent) + "\nnameserver " + ip + "\n"
 		}
 	} else {
-		lines := strings.Split(string(resolv), "\n")
-		var kept []string
-		for _, line := range lines {
-			if !strings.HasPrefix(strings.TrimSpace(line), "nameserver") || !strings.Contains(line, ip) {
-				kept = append(kept, line)
-			}
-		}
-		newContent = strings.Join(kept, "\n")
+		newContent = removeNameserver(string(resolv), ip)
 	}
 	next.Configs["/etc/resolv.conf"] = state.ConfigFileState{
 		Path: "/etc/resolv.conf", Content: []byte(newContent),
@@ -352,9 +381,9 @@ func (a *semanticAction) planDNS(next *state.SystemState) (*state.SystemState, e
 func (a *semanticAction) applyAddDNS(current *state.SystemState) (*state.SystemState, error) {
 	ip := a.Target()
 	if !a.b.simulate && runtime.GOOS == "linux" {
-		a.backupFile("/etc/resolv.conf")
 		content := a.readFile("/etc/resolv.conf")
-		if !strings.Contains(string(content), ip) {
+		if !hasNameserver(string(content), ip) {
+			a.backupFile("/etc/resolv.conf")
 			newContent := strings.TrimSpace(string(content)) + "\nnameserver " + ip + "\n"
 			a.writeFile("/etc/resolv.conf", []byte(newContent))
 		}
@@ -367,16 +396,11 @@ func (a *semanticAction) applyAddDNS(current *state.SystemState) (*state.SystemS
 func (a *semanticAction) applyRemoveDNS(current *state.SystemState) (*state.SystemState, error) {
 	ip := a.Target()
 	if !a.b.simulate && runtime.GOOS == "linux" {
-		a.backupFile("/etc/resolv.conf")
 		content := a.readFile("/etc/resolv.conf")
-		lines := strings.Split(string(content), "\n")
-		var kept []string
-		for _, line := range lines {
-			if !strings.HasPrefix(strings.TrimSpace(line), "nameserver") || !strings.Contains(line, ip) {
-				kept = append(kept, line)
-			}
+		if hasNameserver(string(content), ip) {
+			a.backupFile("/etc/resolv.conf")
+			a.writeFile("/etc/resolv.conf", []byte(removeNameserver(string(content), ip)))
 		}
-		a.writeFile("/etc/resolv.conf", []byte(strings.Join(kept, "\n")))
 	} else {
 		a.b.simulateApply("/etc/resolv.conf", "remove nameserver "+ip)
 	}
@@ -391,14 +415,21 @@ func (a *semanticAction) planHosts(next *state.SystemState) (*state.SystemState,
 	hostname := a.Params["hostname"]
 	var newContent string
 	if a.Params["verb"] == "add_hosts" {
-		newContent = strings.TrimSpace(string(content)) + "\n" + ip + "\t" + hostname + "\n"
+		newContent = strings.TrimSpace(string(content))
+		if !hasHostsEntry(string(content), ip, hostname) {
+			newContent += "\n" + ip + "\t" + hostname + "\n"
+		} else {
+			newContent = string(content)
+		}
 	} else {
 		lines := strings.Split(string(content), "\n")
 		var kept []string
 		for _, line := range lines {
-			if !strings.HasPrefix(strings.TrimSpace(line), ip) {
-				kept = append(kept, line)
+			fields := strings.Fields(line)
+			if len(fields) >= 1 && fields[0] == ip {
+				continue
 			}
+			kept = append(kept, line)
 		}
 		newContent = strings.Join(kept, "\n")
 	}
@@ -413,10 +444,12 @@ func (a *semanticAction) applyAddHosts(current *state.SystemState) (*state.Syste
 	ip := a.Target()
 	hostname := a.Params["hostname"]
 	if !a.b.simulate && runtime.GOOS == "linux" {
-		a.backupFile("/etc/hosts")
 		content := a.readFile("/etc/hosts")
-		newContent := strings.TrimSpace(string(content)) + "\n" + ip + "\t" + hostname + "\n"
-		a.writeFile("/etc/hosts", []byte(newContent))
+		if !hasHostsEntry(string(content), ip, hostname) {
+			a.backupFile("/etc/hosts")
+			newContent := strings.TrimSpace(string(content)) + "\n" + ip + "\t" + hostname + "\n"
+			a.writeFile("/etc/hosts", []byte(newContent))
+		}
 	} else {
 		a.b.simulateApply("/etc/hosts", ip+"\t"+hostname)
 	}
@@ -431,9 +464,11 @@ func (a *semanticAction) applyRemoveHosts(current *state.SystemState) (*state.Sy
 		lines := strings.Split(string(content), "\n")
 		var kept []string
 		for _, line := range lines {
-			if !strings.HasPrefix(strings.TrimSpace(line), ip) {
-				kept = append(kept, line)
+			fields := strings.Fields(line)
+			if len(fields) >= 1 && fields[0] == ip {
+				continue
 			}
+			kept = append(kept, line)
 		}
 		a.writeFile("/etc/hosts", []byte(strings.Join(kept, "\n")))
 	} else {

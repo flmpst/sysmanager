@@ -18,6 +18,8 @@ func (h *mockHandler) Validate(current *state.SystemState) error {
 	return nil
 }
 
+func (h *mockHandler) Rollbackable() bool { return true }
+
 func (h *mockHandler) Plan(current *state.SystemState) (*state.SystemState, error) {
 	return h.Apply(current)
 }

@@ -57,17 +57,6 @@ func (a *installAction) Plan(current *state.SystemState) (*state.SystemState, er
 func (a *installAction) Apply(current *state.SystemState) (*state.SystemState, error) {
 	name := a.Target()
 
-	if !a.b.simulate && runtime.GOOS == "linux" {
-		if err := a.b.cgoInstall(name); err != nil {
-			return nil, fmt.Errorf("fmpm install: %w", err)
-		}
-	}
-
-	next := copyState(current)
-	if next.Packages == nil {
-		next.Packages = make(map[string]state.PackageState)
-	}
-
 	version := a.Params["version"]
 	if version == "" {
 		version = "1.0"
@@ -79,6 +68,26 @@ func (a *installAction) Apply(current *state.SystemState) (*state.SystemState, e
 	source := state.PackageSource(a.Params["source"])
 	if source == "" {
 		source = state.SourceOfficial
+	}
+
+	// idempotent: skip the real install when the desired state is already recorded
+	if existing, ok := current.Packages[name]; ok &&
+		existing.Version == version && existing.Arch == arch && existing.Source == source {
+		log.Info("package install (no-op)", "name", name)
+		next := copyState(current)
+		next.Packages[name] = existing
+		return next, nil
+	}
+
+	if !a.b.simulate && runtime.GOOS == "linux" {
+		if err := a.b.cgoInstall(name); err != nil {
+			return nil, fmt.Errorf("fmpm install: %w", err)
+		}
+	}
+
+	next := copyState(current)
+	if next.Packages == nil {
+		next.Packages = make(map[string]state.PackageState)
 	}
 
 	next.Packages[name] = state.PackageState{
@@ -126,9 +135,6 @@ func (a *removeAction) Validate(current *state.SystemState) error {
 
 func (a *removeAction) Plan(current *state.SystemState) (*state.SystemState, error) {
 	name := a.Target()
-	if _, exists := current.Packages[name]; !exists {
-		return nil, fmt.Errorf("fmpm: package %s is not installed", name)
-	}
 	next := copyState(current)
 	delete(next.Packages, name)
 	return next, nil
@@ -139,7 +145,11 @@ func (a *removeAction) Apply(current *state.SystemState) (*state.SystemState, er
 
 	pkg, exists := current.Packages[name]
 	if !exists {
-		return nil, fmt.Errorf("fmpm: package %s is not installed", name)
+		// idempotent: removing a package that is not installed is a no-op
+		log.Info("package remove (no-op)", "name", name)
+		next := copyState(current)
+		delete(next.Packages, name)
+		return next, nil
 	}
 
 	a.b.backup[name] = pkg

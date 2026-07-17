@@ -141,9 +141,13 @@ func TestBackendApplyRemoveNonExistent(t *testing.T) {
 		t.Fatalf("NewAction: %v", err)
 	}
 
-	_, err = handler.Apply(before)
-	if err == nil {
-		t.Fatal("expected error removing non-existent package")
+	// idempotent: removing a package that is not installed is a no-op
+	next, err := handler.Apply(before)
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	if _, ok := next.Packages["nonexistent"]; ok {
+		t.Fatal("unexpected package entry after no-op remove")
 	}
 }
 

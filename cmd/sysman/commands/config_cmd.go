@@ -1,6 +1,8 @@
 package commands
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
@@ -8,48 +10,121 @@ import (
 	"github.com/godbus/dbus/v5"
 )
 
-func handleFileReplace(conn *dbus.Conn, obj dbus.BusObject, args []string) {
-	if len(args) < 2 {
-		Fatal("usage: sysman config file replace <path> <content>")
+func configChecksum(obj dbus.BusObject, path string) string {
+	var content string
+	if err := obj.Call(Iface+".ReadConfig", 0, path).Store(&content); err != nil {
+		return ""
 	}
-	path := args[0]
-	content := args[1]
-	params := fmt.Sprintf(`{"content":"%s","operation":"replace"}`, EscapeJSON(content))
+	sum := sha256.Sum256([]byte(content))
+	return fmt.Sprintf("%x", sum)
+}
+
+func configParams(content, operation, checksum string) string {
+	params := map[string]string{"content": content, "operation": operation}
+	if checksum != "" {
+		params["expected_checksum"] = checksum
+	}
+	b, _ := json.Marshal(params)
+	return string(b)
+}
+
+func isConflictErr(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "conflict:")
+}
+
+func runConfigTx(obj dbus.BusObject, path, content, operation, title string, force bool) {
+	checksum := configChecksum(obj, path)
+	params := configParams(content, operation, checksum)
+
+	var txID string
+	if err := obj.Call(Iface+".BeginTransaction", 0).Store(&txID); err != nil {
+		Fatal("error: %v", err)
+	}
+	if err := obj.Call(Iface+".AddAction", 0, txID, "modify_config", path, params).Store(); err != nil {
+		Fatal("error: %v", err)
+	}
+
+	fmt.Println(title)
+	var preview string
+	if err := obj.Call(Iface+".Preview", 0, txID).Store(&preview); err != nil {
+		cancelTx(obj, txID)
+		Fatal("error: %v", err)
+	}
+	rendered := RenderDiff(preview)
+	if !hasChanges(rendered) {
+		cancelTx(obj, txID)
+		fmt.Println("  nothing to do")
+		return
+	}
+	fmt.Println(rendered)
+
+	if !Confirm("Continue?") {
+		cancelTx(obj, txID)
+		fmt.Println("cancelled")
+		os.Exit(0)
+	}
+
+	var result string
+	err := obj.Call(Iface+".Commit", 0, txID).Store(&result)
+	if err == nil {
+		fmt.Println("  committed")
+		return
+	}
+	cancelTx(obj, txID)
+
+	if !isConflictErr(err) {
+		Fatal("error: %v", err)
+	}
+
+	fmt.Fprintf(os.Stderr, "conflict: %s has been modified externally\n", path)
+	if !force && !Confirm("Overwrite external changes?") {
+		fmt.Println("cancelled")
+		os.Exit(1)
+	}
+	params = configParams(content, operation, "")
 	RunTx(obj, "modify_config", path, params,
-		fmt.Sprintf("Will replace: %s (%d bytes)", path, len(content)))
+		fmt.Sprintf("Will overwrite (forced): %s", path))
+}
+
+func configArgs(args []string, min int, usage string) ([]string, bool) {
+	force := false
+	var rest []string
+	for _, a := range args {
+		if a == "--force" || a == "-f" {
+			force = true
+		} else {
+			rest = append(rest, a)
+		}
+	}
+	if len(rest) < min {
+		Fatal("usage: %s", usage)
+	}
+	return rest, force
+}
+
+func handleFileReplace(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	rest, force := configArgs(args, 2, "sysman config file replace <path> <content> [--force]")
+	runConfigTx(obj, rest[0], rest[1], "replace",
+		fmt.Sprintf("Will replace: %s (%d bytes)", rest[0], len(rest[1])), force)
 }
 
 func handleFileAppend(conn *dbus.Conn, obj dbus.BusObject, args []string) {
-	if len(args) < 2 {
-		Fatal("usage: sysman config file append <path> <content>")
-	}
-	path := args[0]
-	content := args[1]
-	params := fmt.Sprintf(`{"content":"%s","operation":"append"}`, EscapeJSON(content))
-	RunTx(obj, "modify_config", path, params,
-		fmt.Sprintf("Will append to: %s (%d bytes)", path, len(content)))
+	rest, force := configArgs(args, 2, "sysman config file append <path> <content> [--force]")
+	runConfigTx(obj, rest[0], rest[1], "append",
+		fmt.Sprintf("Will append to: %s (%d bytes)", rest[0], len(rest[1])), force)
 }
 
 func handleFileRemoveLine(conn *dbus.Conn, obj dbus.BusObject, args []string) {
-	if len(args) < 2 {
-		Fatal("usage: sysman config file remove-line <path> <content>")
-	}
-	path := args[0]
-	content := args[1]
-	params := fmt.Sprintf(`{"content":"%s","operation":"remove"}`, EscapeJSON(content))
-	RunTx(obj, "modify_config", path, params,
-		fmt.Sprintf("Will remove lines matching %q from: %s", content, path))
+	rest, force := configArgs(args, 2, "sysman config file remove-line <path> <content> [--force]")
+	runConfigTx(obj, rest[0], rest[1], "remove",
+		fmt.Sprintf("Will remove lines matching %q from: %s", rest[1], rest[0]), force)
 }
 
 func handleConfigSet(conn *dbus.Conn, obj dbus.BusObject, args []string) {
-	if len(args) < 2 {
-		Fatal("usage: sysman config set <path> <content>")
-	}
-	path := args[0]
-	content := strings.Join(args[1:], " ")
-	params := fmt.Sprintf(`{"content":"%s","operation":"replace"}`, EscapeJSON(content))
-	RunTx(obj, "modify_config", path, params,
-		fmt.Sprintf("Will replace: %s (%d bytes)", path, len(content)))
+	rest, force := configArgs(args, 2, "sysman config set <path> <content> [--force]")
+	content := strings.Join(rest[1:], " ")
+	runConfigTx(obj, rest[0], content, "replace",
+		fmt.Sprintf("Will replace: %s (%d bytes)", rest[0], len(content)), force)
 }
 
 func handleConfigGet(conn *dbus.Conn, obj dbus.BusObject, args []string) {

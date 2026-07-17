@@ -159,6 +159,17 @@ func (m *Manager) Rollback(tx *Transaction) error {
 		return errors.New("transaction is not committed")
 	}
 
+	// refuse early if any action is outside the rollback boundary
+	for _, act := range tx.Actions {
+		h, err := newHandler(m.backends, act)
+		if err != nil {
+			return fmt.Errorf("rollback failed: %w", err)
+		}
+		if !h.Rollbackable() {
+			return fmt.Errorf("action %s:%s is not rollbackable", act.Type, act.Target)
+		}
+	}
+
 	current := tx.StateAfter
 	if current == nil {
 		current = tx.StateBefore

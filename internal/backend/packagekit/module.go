@@ -1,8 +1,11 @@
 package packagekit
 
 import (
+	"os"
+
 	"codeberg.org/flmp/sysmanager/libsyscore/extension"
 	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
+	"github.com/godbus/dbus/v5"
 )
 
 func init() {
@@ -25,5 +28,31 @@ func (packagekitModule) NewBackend() (transaction.Backend, error) {
 }
 
 func (packagekitModule) Diagnose() []extension.Problem {
+	if os.Getenv("SYSMGR_SIMULATE_PACKAGEKIT") == "1" {
+		return []extension.Problem{{
+			ModuleID: "package", Severity: "info",
+			Title: "packagekit backend in simulation mode",
+		}}
+	}
+	conn, err := dbus.ConnectSystemBus()
+	if err != nil {
+		return []extension.Problem{{
+			ModuleID: "package", Severity: "error",
+			Title:   "cannot connect to system bus",
+			Detail:  err.Error(),
+			FixHint: "check that dbus-daemon is running",
+		}}
+	}
+	defer conn.Close()
+	obj := conn.Object(pkBusName, pkPath)
+	call := obj.Call("org.freedesktop.DBus.Peer.Ping", 0)
+	if call.Err != nil {
+		return []extension.Problem{{
+			ModuleID: "package", Severity: "warning",
+			Title:   "PackageKit is not reachable on the system bus",
+			Detail:  call.Err.Error(),
+			FixHint: "install and start packagekitd, or use the fmpm backend",
+		}}
+	}
 	return nil
 }

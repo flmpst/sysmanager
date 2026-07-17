@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -20,6 +21,7 @@ type Snapshot struct {
 	SnapshotDir string    `json:"snapshot_dir"`
 	CreatedAt   time.Time `json:"created_at"`
 	ReadOnly    bool      `json:"read_only"`
+	Auto        bool      `json:"auto,omitempty"`
 }
 
 type Manager struct {
@@ -41,6 +43,16 @@ func NewManager(snapshotsDir string, simulate bool) *Manager {
 }
 
 func (m *Manager) Create(subvol, description string) (*Snapshot, error) {
+	return m.create(subvol, description, false)
+}
+
+// CreateAuto creates an automatic (pre-transaction) snapshot, marked so that
+// PruneAuto can manage its retention independently of manual snapshots.
+func (m *Manager) CreateAuto(subvol, description string) (*Snapshot, error) {
+	return m.create(subvol, description, true)
+}
+
+func (m *Manager) create(subvol, description string, auto bool) (*Snapshot, error) {
 	if subvol == "" {
 		return nil, fmt.Errorf("restore: subvol path is empty")
 	}
@@ -57,6 +69,7 @@ func (m *Manager) Create(subvol, description string) (*Snapshot, error) {
 		SnapshotDir: snapDir,
 		CreatedAt:   now,
 		ReadOnly:    true,
+		Auto:        auto,
 	}
 
 	if m.simulate || runtime.GOOS != "linux" {
@@ -78,6 +91,44 @@ func (m *Manager) Create(subvol, description string) (*Snapshot, error) {
 	}
 
 	return snap, nil
+}
+
+// PruneAuto deletes the oldest automatic snapshots, keeping the most recent
+// `keep` ones. Manual snapshots are never touched. Deletion failures are
+// logged but do not abort the prune.
+func (m *Manager) PruneAuto(keep int) error {
+	metas, err := m.loadMetas()
+	if err != nil {
+		return err
+	}
+	var auto []Snapshot
+	for _, s := range metas {
+		if s.Auto {
+			auto = append(auto, s)
+		}
+	}
+	if len(auto) <= keep {
+		return nil
+	}
+	sort.Slice(auto, func(i, j int) bool {
+		return auto[i].CreatedAt.Before(auto[j].CreatedAt)
+	})
+	for _, s := range auto[:len(auto)-keep] {
+		if err := m.Delete(s.ID); err != nil {
+			fmt.Printf("[restore backend] warning: prune auto snapshot %s: %v\n", s.ID, err)
+		}
+	}
+	return nil
+}
+
+// FreeSpace returns the available bytes on the filesystem holding the
+// snapshots directory, or -1 if it cannot be determined.
+func (m *Manager) FreeSpace() int64 {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(m.snapshotsDir, &st); err != nil {
+		return -1
+	}
+	return int64(st.Bavail) * int64(st.Bsize)
 }
 
 func (m *Manager) List() ([]Snapshot, error) {

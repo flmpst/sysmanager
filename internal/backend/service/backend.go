@@ -176,6 +176,15 @@ func applyWithPlan(a transaction.ActionHandler, b *Backend, current *state.Syste
 	if err != nil {
 		return nil, fmt.Errorf("plan: %w", err)
 	}
+	// idempotent: skip systemctl when the service state is already as desired
+	if current != nil {
+		before, hasBefore := current.Services[a.Target()]
+		after := planned.Services[a.Target()]
+		if hasBefore && before == after {
+			log.Info("service "+sysAction+" (no-op)", "unit", a.Target())
+			return planned, nil
+		}
+	}
 	if err := b.systemctl(a.Target(), sysAction); err != nil {
 		return nil, err
 	}

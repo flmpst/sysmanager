@@ -186,6 +186,33 @@ func (d *Daemon) Stop() {
 	}
 }
 
+// autoSnapshot creates a pre-commit snapshot when enabled and prunes old
+// automatic snapshots. Retention: keep the 3 most recent auto snapshots,
+// or only 1 when the snapshots filesystem is critically small (<1 GiB free).
+// Failures are logged but never abort the commit.
+func (d *Daemon) autoSnapshot(txID string) {
+	if os.Getenv("SYSMGR_AUTO_SNAPSHOT") == "0" {
+		return
+	}
+	if d.snapMgr == nil {
+		return
+	}
+	snap, err := d.snapMgr.CreateAuto("/", "auto: pre-commit "+txID)
+	if err != nil {
+		log.Warn("auto snapshot failed", "tx_id", txID, "err", err)
+		return
+	}
+	log.Info("auto snapshot created", "id", snap.ID, "tx_id", txID)
+
+	keep := 3
+	if free := d.snapMgr.FreeSpace(); free >= 0 && free < 1<<30 {
+		keep = 1
+	}
+	if err := d.snapMgr.PruneAuto(keep); err != nil {
+		log.Warn("auto snapshot prune failed", "err", err)
+	}
+}
+
 func (d *Daemon) Manager() *transaction.Manager {
 	return d.manager
 }

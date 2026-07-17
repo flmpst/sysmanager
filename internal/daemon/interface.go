@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"codeberg.org/flmp/sysmanager/libsyscore/extension"
 	"codeberg.org/flmp/sysmanager/libsyscore/log"
 	"codeberg.org/flmp/sysmanager/libsyscore/restore"
 	"codeberg.org/flmp/sysmanager/libsyscore/state"
@@ -88,6 +89,7 @@ func (d *Daemon) Commit(txID string) (string, *dbus.Error) {
 	log.Info("commit started", "tx_id", txID)
 	d.logEvent(txID, "CommitStarted", "")
 	start := time.Now()
+	d.autoSnapshot(txID)
 	if txErr := d.manager.Commit(tx); txErr != nil {
 		log.Warn("commit failed", "tx_id", txID, "err", txErr)
 		payload, _ := json.Marshal(map[string]string{"error": txErr.Error()})
@@ -472,6 +474,46 @@ func (d *Daemon) RepoSync() *dbus.Error {
 	}
 	log.Info("repos synced")
 	return nil
+}
+
+func (d *Daemon) Diagnose() (string, *dbus.Error) {
+	if err := d.checkAuth("Diagnose", ""); err != nil {
+		return "", err
+	}
+	problems := d.diagnoseAll()
+	if problems == nil {
+		problems = []extension.Problem{}
+	}
+	b, jErr := json.MarshalIndent(problems, "", "  ")
+	if jErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	return string(b), nil
+}
+
+func (d *Daemon) diagnoseAll() []extension.Problem {
+	var problems []extension.Problem
+	for _, mod := range d.modules {
+		problems = append(problems, mod.Diagnose()...)
+	}
+	// daemon-level checks
+	if d.journal == nil {
+		problems = append(problems, extension.Problem{
+			ModuleID: "core", Severity: "error",
+			Title: "transaction journal is not available",
+		})
+	}
+	if d.snapMgr != nil {
+		if free := d.snapMgr.FreeSpace(); free >= 0 && free < 1<<30 {
+			problems = append(problems, extension.Problem{
+				ModuleID: "snapshot", Severity: "warning",
+				Title:   "snapshots filesystem is critically low on space",
+				Detail:  fmt.Sprintf("%d MiB free", free/(1<<20)),
+				FixHint: "delete old snapshots or enlarge the partition",
+			})
+		}
+	}
+	return problems
 }
 
 var launchModules = map[string]string{

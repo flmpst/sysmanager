@@ -237,15 +237,51 @@ func handleSystemDoctor(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 		checks = append(checks, systemCheck{name: "transaction journal", status: "OK", detail: fmt.Sprintf("%d transactions logged", len(txs))})
 	}
 
+	// module-level diagnostics from the daemon
+	var diagRaw string
+	if err := dbusCall(obj, "Diagnose").Store(&diagRaw); err == nil {
+		var problems []struct {
+			ModuleID string `json:"module_id"`
+			Severity string `json:"severity"`
+			Title    string `json:"title"`
+			Detail   string `json:"detail,omitempty"`
+			FixHint  string `json:"fix_hint,omitempty"`
+		}
+		if json.Unmarshal([]byte(diagRaw), &problems) == nil {
+			for _, p := range problems {
+				status := "OK"
+				switch p.Severity {
+				case "error":
+					status = "FAIL"
+				case "warning":
+					status = "WARN"
+				case "info":
+					status = "INFO"
+				}
+				detail := p.Title
+				if p.Detail != "" {
+					detail += " — " + p.Detail
+				}
+				if p.FixHint != "" {
+					detail += " (fix: " + p.FixHint + ")"
+				}
+				checks = append(checks, systemCheck{name: "module " + p.ModuleID, status: status, detail: detail})
+			}
+		}
+	}
+
 	fmt.Println("  System Diagnostics:")
 	allOK := true
 	for _, c := range checks {
 		sym := "✓"
-		if c.status == "FAIL" {
+		switch c.status {
+		case "FAIL":
 			sym = "✗"
 			allOK = false
-		} else if c.status == "WARN" {
+		case "WARN":
 			sym = "!"
+		case "INFO":
+			sym = "i"
 		}
 		fmt.Printf("    %s %s", sym, c.name)
 		if c.detail != "" {

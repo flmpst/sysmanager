@@ -47,13 +47,25 @@ func (a *installAction) Plan(current *state.SystemState) (*state.SystemState, er
 
 func (a *installAction) Apply(current *state.SystemState) (*state.SystemState, error) {
 	name := a.Target()
+	version := a.Params["version"]
+	arch := a.Params["arch"]
+
+	// idempotent: skip when the package is already recorded in the desired state
+	if existing, ok := current.Packages[name]; ok &&
+		existing.Version == version && existing.Arch == arch {
+		next := copyState(current)
+		next.Packages[name] = existing
+		return next, nil
+	}
+
 	if err := a.b.pkInstall(name); err != nil {
 		return nil, fmt.Errorf("packagekit install %s: %w", name, err)
 	}
 	next := copyState(current)
 	next.Packages[name] = state.PackageState{
 		Name:    name,
-		Version: a.Params["version"],
+		Version: version,
+		Arch:    arch,
 		Source:  state.SourceOfficial,
 	}
 	return next, nil
@@ -96,6 +108,11 @@ func (a *removeAction) Apply(current *state.SystemState) (*state.SystemState, er
 	name := a.Target()
 	if ps, ok := current.Packages[name]; ok {
 		a.b.backup[name] = ps
+	} else {
+		// idempotent: removing a package that is not installed is a no-op
+		next := copyState(current)
+		delete(next.Packages, name)
+		return next, nil
 	}
 	if err := a.b.pkRemove(name); err != nil {
 		return nil, fmt.Errorf("packagekit remove %s: %w", name, err)
