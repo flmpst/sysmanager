@@ -3,7 +3,7 @@
 ## System Configuration Center (similar to YaST)
 
 - [x] Design unified DBus API/session for system configuration without direct /etc edits (org.flmp.SysManager)
-- [ ] Implement config daemon (myconfigd) with transaction support
+- [x] Implement config daemon with transaction support (sysmgr daemon: org.flmp.SysManager, transaction-backed /etc config via config backend + semantic verbs; the "myconfigd" role is folded into sysmgr)
 
 ## Transaction System
 
