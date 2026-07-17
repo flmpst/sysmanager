@@ -212,10 +212,14 @@
 ## Next Actions (priority order)
 
 - [ ] **SRE (System Recovery Environment)** — the remaining core pillar: minimal initramfs + busybox + sysman CLI recovery entry; enables root-filesystem snapshot rollback (currently refused in restore.Manager.Rollback); see "System Recovery Environment" section
-- [x] **Polkit granularity** — 50-sysmanager.rules: install免密 for active local sessions, removal of essential packages denied outright, ReadConfig path grading; action_type/target passed as CheckAuthorization details
-- [x] **Config merge on conflict** — conflict flow now offers overwrite / edit ($EDITOR on external content) / cancel; --force still short-circuits
-- [x] **Network module (Tier 2)** — NM wrapper: NetworkStatus/NetworkWifiPower/NetworkScan + sysman network list/wifi/scan (CLI only, GUI stays with desktop applet)
-- [ ] **Update Manager** — security/normal/kernel categorization on top of fmpm transactions, auto-snapshot already in place
+- [ ] **Update Manager** — security/normal/kernel categorization via PackageKit GetUpdates + transactional `sysman update`; auto-snapshot already in place (selected for next batch)
+- [ ] **Extension provider abstraction** — AGENTS.md phase 1.1: pull ExtensionProvider out of Registry so built-in becomes one provider; paves the way for RPC extensions (selected for next batch)
+- [ ] **System digest** — `sysman system digest`: weekly summary from journal (installs/updates/rollbacks/snapshots) + disk/anomalies (selected for next batch)
+- [ ] **Migrate export/import** — `sysman migrate export|import`: packages.json + tracked configs for new-machine restore (selected for next batch)
+- [ ] **Test channels** — `sysman channel list|switch stable|testing|nightly` via channel defs YAML + transactional repo switch (selected for next batch)
+- [ ] **remove --purge** — `sysman remove --purge`: drop package plus its tracked config files (selected for next batch)
+- [ ] **Transaction diff viewer** — `sysman transaction diff <id>`: file-level unified diff via existing diff engine (selected for next batch)
+- [ ] **Boot analyzer** — `sysman system boot-time`: systemd-analyze + critical-chain wrapper (selected for next batch)
 - [ ] **WSL/Linux integration test** — run sysmgr daemon on real DBus session bus, walk through begin→add→preview→commit→rollback→history with sysman CLI, verify service backend calls systemctl on real units
 
 ### Completed (kept for reference)
@@ -230,3 +234,9 @@
 - [x] **Config conflict interaction** — expected_checksum + CLI overwrite/cancel prompt
 - [x] **Auto snapshots** — pre-commit btrfs snapshots, retention 3 (1 on tiny partitions), manual snapshots untouched
 - [x] **Diagnostics** — Module.Diagnose for all modules + daemon Diagnose DBus method + sysman system doctor
+- [x] **Polkit granularity** — 50-sysmanager.rules: install免密 for active local sessions, removal of essential packages denied outright, ReadConfig path grading; action_type/target passed as CheckAuthorization details
+- [x] **Config merge on conflict** — conflict flow offers overwrite / edit ($EDITOR on external content) / cancel; --force still short-circuits
+- [x] **Network module (Tier 2)** — NM wrapper: NetworkStatus/NetworkWifiPower/NetworkScan + sysman network list/wifi/scan (CLI only, GUI stays with desktop applet)
+- [x] **Transaction metadata** — Reason field + journal migration + SetReason + --reason flag
+- [x] **Diagnostic bundle** — CreateDiagnosticBundle zip + sysman system report
+- [x] **Software profiles** — sysman profile list/show/enable with builtin developer/gaming + YAML dir
