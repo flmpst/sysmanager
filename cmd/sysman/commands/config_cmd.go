@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 
 	"github.com/godbus/dbus/v5"
@@ -77,13 +78,87 @@ func runConfigTx(obj dbus.BusObject, path, content, operation, title string, for
 	}
 
 	fmt.Fprintf(os.Stderr, "conflict: %s has been modified externally\n", path)
-	if !force && !Confirm("Overwrite external changes?") {
+	if force {
+		fmt.Println("  --force: overwriting external changes")
+		params = configParams(content, operation, "")
+		RunTx(obj, "modify_config", path, params,
+			fmt.Sprintf("Will overwrite (forced): %s", path))
+		return
+	}
+
+	switch promptConflict() {
+	case "overwrite":
+		params = configParams(content, operation, "")
+		RunTx(obj, "modify_config", path, params,
+			fmt.Sprintf("Will overwrite (forced): %s", path))
+	case "edit":
+		merged, ok := editMerged(obj, path)
+		if !ok {
+			fmt.Println("cancelled")
+			os.Exit(1)
+		}
+		runConfigTx(obj, path, merged, "replace",
+			fmt.Sprintf("Will replace with edited content: %s (%d bytes)", path, len(merged)), false)
+	default:
 		fmt.Println("cancelled")
 		os.Exit(1)
 	}
-	params = configParams(content, operation, "")
-	RunTx(obj, "modify_config", path, params,
-		fmt.Sprintf("Will overwrite (forced): %s", path))
+}
+
+func promptConflict() string {
+	fmt.Print("action: [o]verwrite external changes / [e]dit merged content / [c]ancel [c] ")
+	var answer string
+	fmt.Scanln(&answer)
+	switch strings.ToLower(strings.TrimSpace(answer)) {
+	case "o", "overwrite":
+		return "overwrite"
+	case "e", "edit":
+		return "edit"
+	}
+	return "cancel"
+}
+
+// editMerged fetches the current (externally modified) content and opens it
+// in $EDITOR so the user can produce the final merged version.
+func editMerged(obj dbus.BusObject, path string) (string, bool) {
+	var current string
+	if err := obj.Call(Iface+".ReadConfig", 0, path).Store(&current); err != nil {
+		fmt.Fprintf(os.Stderr, "error: cannot read current content: %v\n", err)
+		return "", false
+	}
+
+	tmp, err := os.CreateTemp("", "sysman-merge-*")
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return "", false
+	}
+	defer os.Remove(tmp.Name())
+	if _, err := tmp.WriteString(current); err != nil {
+		tmp.Close()
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return "", false
+	}
+	tmp.Close()
+
+	editor := os.Getenv("EDITOR")
+	if editor == "" {
+		editor = "vi"
+	}
+	cmd := exec.Command(editor, tmp.Name())
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Run(); err != nil {
+		fmt.Fprintf(os.Stderr, "error: editor exited with: %v\n", err)
+		return "", false
+	}
+
+	edited, err := os.ReadFile(tmp.Name())
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		return "", false
+	}
+	return string(edited), true
 }
 
 func configArgs(args []string, min int, usage string) ([]string, bool) {

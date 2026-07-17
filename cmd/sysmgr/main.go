@@ -80,6 +80,15 @@ func main() {
 			}
 		}
 
+		polkitRulesSrc := filepath.Join(filepath.Dir(binPath), "dist", "polkit-1", "rules.d", "50-sysmanager.rules")
+		polkitRulesDst := "/etc/polkit-1/rules.d/50-sysmanager.rules"
+		if data, err := os.ReadFile(polkitRulesSrc); err == nil {
+			if err := os.WriteFile(polkitRulesDst, data, 0644); err != nil {
+				fmt.Fprintf(os.Stderr, "sysmgr --install: write polkit rules: %v\n", err)
+				os.Exit(1)
+			}
+		}
+
 		for _, cmd := range [][]string{
 			{"systemctl", "daemon-reload"},
 			{"systemctl", "enable", "--now", "sysmgr"},

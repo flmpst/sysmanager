@@ -19,6 +19,30 @@ var (
 	currentObj  dbus.BusObject
 )
 
+// TxReason is an optional human-readable reason attached to transactions,
+// set via the global --reason flag.
+var TxReason string
+
+// StripGlobalFlags removes global flags (currently --reason) from args and
+// returns the remaining args.
+func StripGlobalFlags(args []string) []string {
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--reason" && i+1 < len(args) {
+			TxReason = args[i+1]
+			i++
+			continue
+		}
+		if strings.HasPrefix(a, "--reason=") {
+			TxReason = strings.TrimPrefix(a, "--reason=")
+			continue
+		}
+		rest = append(rest, a)
+	}
+	return rest
+}
+
 func init() {
 	c := make(chan os.Signal, 1)
 	signal.Notify(c, os.Interrupt)
@@ -70,6 +94,10 @@ func RunMultiTx(obj dbus.BusObject, actions []actionDef, title string) {
 		currentObj = nil
 		currentTxMu.Unlock()
 	}()
+
+	if TxReason != "" {
+		obj.Call(Iface+".SetReason", 0, txID, TxReason).Store()
+	}
 
 	for _, a := range actions {
 		err = obj.Call(Iface+".AddAction", 0, txID, a.Type, a.Target, a.Params).Store()

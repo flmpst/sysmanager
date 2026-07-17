@@ -11,11 +11,11 @@
 
 ## Service Management Layer
 
-- [ ] Develop service management framework (libservice) with ServiceList/Enable/Disable API
+- [x] Develop service management framework (libservice) with ServiceList/Enable/Disable API (libsyscore/service interface + internal/backend/service implementation, incl. start/stop/mask/unmask)
 
 ## Hardware Detection Layer
 
-- [ ] Build hardware detection module (libhardware) for GPU/CPU/WiFi/camera/audio detection
+- [x] Build hardware detection module (libhardware) for GPU/CPU/WiFi/audio detection (libsyscore/hardware; camera detection open)
 
 ## Update System
 
@@ -62,8 +62,8 @@
 
 ## Software Collections / Profiles
 
-- [ ] Implement "profile"/software-collection concept (e.g., Developer Mode bundles gcc/clang/cmake/qt/python) — enable profile instead of installing many packages
-- [ ] Allow optional components within profiles (e.g., docker optional)
+- [x] Implement "profile"/software-collection concept (e.g., Developer Mode bundles gcc/clang/cmake/qt/python) — enable profile instead of installing many packages (sysman profile list/show/enable, builtin developer+gaming, /usr/share/sysmanager/profiles/*.yaml)
+- [x] Allow optional components within profiles (e.g., docker optional) (--with opt1,opt2)
 
 ## Multi-version Coexistence (no containers)
 
@@ -118,7 +118,7 @@
 - [x] Define "System State" model FIRST: Packages / Configuration(/etc) / Services / Boot(kernel,initramfs) / Hardware(driver). State A → Transaction → State B gives unified rollback concept (libsyscore/state)
 - [x] Build System State Framework as the foundation everything (rollback, YaST modules, Recovery, GUI, CLI, auto-repair) sits on — don't let each feature implement its own transaction (libsyscore/transaction)
 - [x] Permission model via polkit + DBus actions (org.flmp.SysManager.<Method>); capability-based, not just root/non-root — polkit CheckAuthorization with sender→UID resolution, 28 action entries (read-only=allow local, mutating=auth_admin_keep); per-action granularity (install=allowed, firewall=auth, remove system component=denied) needs custom .rules, future
-- [ ] Network: build an abstraction layer over NetworkManager (WiFi/VPN/VLAN/enterprise/mobile); do NOT reinvent NM
+- [x] Network: build an abstraction layer over NetworkManager (WiFi/VPN/VLAN/enterprise/mobile); do NOT reinvent NM — Tier 2 wrapper (network status/wifi power/scan via CLI; VPN/VLAN/enterprise open); GUI left to the desktop's own applet
 - [ ] Driver management: detect & auto-configure GPU (Intel/AMD/NVIDIA), WiFi (Broadcom/Realtek), printers (CUPS); aim for plug-and-play
 - [ ] User data migration: Migration Assistant for major upgrades (keep desktop settings, software list, SSH keys, browser config)
 - [ ] Crash feedback: opt-in report (version/hardware/log/stack) with privacy safeguards
@@ -182,7 +182,7 @@
 
 - [ ] System Timeline: friendly Git-Log style (icons, not raw uid/dbus) view of transactions (install/enable/firewall/update/driver/recover) with drill-down + "restore to here"
 - [ ] Git-like transaction chain: HEAD → Transaction #N → #N-1; "restore to here" = checkout snapshot, user needn't know Git
-- [ ] Per-transaction metadata: Title / Author (System Manager) / Reason (User clicked Install) / Commit Message / snapshot ref / source / duration
+- [x] Per-transaction metadata: Reason field on Transaction (+ journal migration, SetReason DBus, sysman --reason flag, shown in history); Title/Author/CommitMessage/snapshot-ref open
 - [ ] Causality chain: draw cross-transaction "why system became this way" timeline (e.g., NVIDIA driver → initramfs → grub → reboot → kernel upgrade → broken), more useful than journalctl for users
 - [ ] Reason Tree: visualize SAT-solver result as dependency tree (OBS → ffmpeg→libx264, Qt6→..., PipeWire); click node → "why installed?" recursion — shows decisions, not just actions
 - [ ] System Digest (Wii Daily Log style): on boot / sysmanager open show friendly summary (installed/updated/snapshot/space/anomaly); normal vs developer mode detail levels
@@ -195,7 +195,7 @@
 - [ ] Boot Analyzer: break down firmware/kernel/init/desktop boot times (Windows/macOS style)
 - [ ] Package Explorer: per-package repo/maintainer/license/deps/size/files view (no `rpm -ql` needed)
 - [ ] Offline Repair (Recovery): repair package DB / boot / initramfs without network
-- [ ] Diagnostic Bundle: generate report.zip (journal/dmesg/transaction/hardware/pkglist) for bug reports / issue upload
+- [x] Diagnostic Bundle: generate report.zip (journal/dmesg/transaction/hardware/pkglist) for bug reports / issue upload (CreateDiagnosticBundle + sysman system report)
 - [ ] One-click migration: Export Profile (packages.json + config + user settings) / Import on new machine
 - [ ] Feature Profiles: Gaming (Steam/Gamemode/MangoHud/GPU driver), Developer (Go/Rust/Qt/Docker) — one-click enabling, distinct from software groups
 - [ ] Explain Mode: make every operation transparent (analyze deps → snapshot → install → update menu), with expandable "why" explanations
@@ -212,9 +212,9 @@
 ## Next Actions (priority order)
 
 - [ ] **SRE (System Recovery Environment)** — the remaining core pillar: minimal initramfs + busybox + sysman CLI recovery entry; enables root-filesystem snapshot rollback (currently refused in restore.Manager.Rollback); see "System Recovery Environment" section
-- [ ] **Polkit granularity** — custom .rules for per-action policies (e.g. install=allowed, remove essential=denied) beyond the current read-only/auth_admin_keep split; pass action details (target) into CheckAuthorization prompts
-- [ ] **Config merge on conflict** — current flow is overwrite/cancel via expected_checksum; add 3-way merge (diff/merge prompt) per TODOS "Handle config conflicts"
-- [ ] **Network module (Tier 2)** — wrap org.freedesktop.NetworkManager for WiFi/VPN basics; do NOT reinvent NM
+- [x] **Polkit granularity** — 50-sysmanager.rules: install免密 for active local sessions, removal of essential packages denied outright, ReadConfig path grading; action_type/target passed as CheckAuthorization details
+- [x] **Config merge on conflict** — conflict flow now offers overwrite / edit ($EDITOR on external content) / cancel; --force still short-circuits
+- [x] **Network module (Tier 2)** — NM wrapper: NetworkStatus/NetworkWifiPower/NetworkScan + sysman network list/wifi/scan (CLI only, GUI stays with desktop applet)
 - [ ] **Update Manager** — security/normal/kernel categorization on top of fmpm transactions, auto-snapshot already in place
 - [ ] **WSL/Linux integration test** — run sysmgr daemon on real DBus session bus, walk through begin→add→preview→commit→rollback→history with sysman CLI, verify service backend calls systemctl on real units
 

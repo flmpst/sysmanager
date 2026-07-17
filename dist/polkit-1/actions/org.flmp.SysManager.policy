@@ -6,6 +6,16 @@
   <vendor_url>https://codeberg.org/flmp/sysmanager</vendor_url>
 
 
+  <action id="org.flmp.SysManager.CreateDiagnosticBundle">
+    <description>Create a diagnostic bundle</description>
+    <message>Authentication is required to create a diagnostic bundle</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
   <action id="org.flmp.SysManager.Diagnose">
     <description>Run system diagnostics</description>
     <message>Authentication is required to run system diagnostics</message>
@@ -79,6 +89,16 @@
   <action id="org.flmp.SysManager.ListSnapshots">
     <description>List system snapshots</description>
     <message>Authentication is required to list system snapshots</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.NetworkStatus">
+    <description>Show network device status</description>
+    <message>Authentication is required to show network device status</message>
     <defaults>
       <allow_any>yes</allow_any>
       <allow_inactive>yes</allow_inactive>
@@ -236,6 +256,26 @@
     </defaults>
   </action>
 
+  <action id="org.flmp.SysManager.NetworkScan">
+    <description>Request a WiFi scan</description>
+    <message>Authentication is required to request a WiFi scan</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.NetworkWifiPower">
+    <description>Toggle WiFi power</description>
+    <message>Authentication is required to toggle WiFi power</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
   <action id="org.flmp.SysManager.RepoAdd">
     <description>Add a software repository</description>
     <message>Authentication is required to add a software repository</message>
@@ -279,6 +319,16 @@
   <action id="org.flmp.SysManager.RollbackSnapshot">
     <description>Roll back to a snapshot</description>
     <message>Authentication is required to roll back to a snapshot</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.SetReason">
+    <description>Set a transaction reason</description>
+    <message>Authentication is required to set a transaction reason</message>
     <defaults>
       <allow_any>auth_admin</allow_any>
       <allow_inactive>auth_admin</allow_inactive>

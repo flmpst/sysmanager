@@ -13,6 +13,24 @@ func init() {
 			},
 		},
 		Command{
+			Name:        "profile",
+			Description: "Software profiles (feature bundles)",
+			Subcommands: []Command{
+				{Name: "list", Description: "List available profiles", Handler: handleProfileList},
+				{Name: "show", Description: "Show profile contents", Handler: handleProfileShow},
+				{Name: "enable", Description: "Enable a profile (installs its packages in one transaction)", Handler: handleProfileEnable},
+			},
+		},
+		Command{
+			Name:        "network",
+			Description: "Network status and WiFi control (NetworkManager)",
+			Subcommands: []Command{
+				{Name: "list", Description: "List network devices and states", Handler: handleNetworkList},
+				{Name: "wifi", Description: "Toggle WiFi power (on/off)", Handler: handleNetworkWifi},
+				{Name: "scan", Description: "Request a WiFi scan", Handler: handleNetworkScan},
+			},
+		},
+		Command{
 			Name:        "system",
 			Description: "System diagnostics",
 			Subcommands: []Command{
@@ -20,6 +38,7 @@ func init() {
 				{Name: "overview", Description: "System overview dashboard", Handler: handleSystemOverview},
 				{Name: "doctor", Description: "Run system diagnostics", Handler: handleSystemDoctor},
 				{Name: "repair", Description: "Attempt system repair", Handler: handleSystemRepair},
+				{Name: "report", Description: "Create diagnostic bundle (zip) for bug reports", Handler: handleSystemReport},
 			},
 		},
 		Command{

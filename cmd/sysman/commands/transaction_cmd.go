@@ -15,6 +15,7 @@ type rawTx struct {
 	StateBefore json.RawMessage `json:"state_before"`
 	StateAfter  json.RawMessage `json:"state_after"`
 	Status      string          `json:"status"`
+	Reason      string          `json:"reason,omitempty"`
 	CreatedAt   string          `json:"created_at"`
 	CommittedAt *string         `json:"committed_at,omitempty"`
 }
@@ -153,6 +154,10 @@ func FormatHistory(raw string) string {
 		}
 
 		fmt.Fprintf(&b, "  Status:   %s\n", tx.Status)
+
+		if tx.Reason != "" {
+			fmt.Fprintf(&b, "  Reason:   %s\n", tx.Reason)
+		}
 
 		if len(tx.Actions) > 0 {
 			fmt.Fprintf(&b, "  Actions:\n")

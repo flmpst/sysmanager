@@ -133,6 +133,11 @@ transaction instead of leaving the system in an unknown state.
 
 Cancels a pending transaction. Status becomes `cancelled`.
 
+### `SetReason(tx_id: String, reason: String) → void`
+
+Attaches a human-readable reason to a pending transaction (e.g. `"user
+clicked Install firefox"`). Shown in `History` and used for audit trails.
+
 ### `GetTransaction(tx_id: String) → String`
 
 Returns the full `Transaction` object (see schema).
@@ -257,6 +262,39 @@ availability, snapshot filesystem space). Returns a JSON array:
 
 Severity: `error` | `warning` | `info`. Empty array means all checks passed.
 
+### `CreateDiagnosticBundle() → String`
+
+Collects system status, transaction history, package list, snapshots,
+diagnostics, services, os-release, dmesg errors, journal errors, and the
+sysmgr journal into a zip file. Returns the bundle path.
+
+---
+
+## Network (Tier 2, wraps NetworkManager)
+
+Direct calls, no transaction. Read/write via `org.freedesktop.NetworkManager`.
+
+### `NetworkStatus() → String`
+
+```json
+{
+  "wireless_enabled": true,
+  "devices": [
+    {"interface": "wlan0", "type": "wifi", "state": "connected", "driver": "iwlwifi"},
+    {"interface": "eth0", "type": "ethernet", "state": "disconnected", "driver": "e1000e"}
+  ]
+}
+```
+
+### `NetworkWifiPower(enable: Boolean) → void`
+
+Sets NM `WirelessEnabled`.
+
+### `NetworkScan() → void`
+
+Requests a scan on the first WiFi device. Results are delivered through
+NetworkManager to desktop applets; this method only triggers the scan.
+
 ---
 
 ## Launcher
@@ -279,6 +317,7 @@ Returns the shell command for the DE-native settings module
 {
   "id": "tx-1741698000000-1",
   "status": "committed",
+  "reason": "enable profile developer",
   "actions": [
     { "type": "install", "target": "firefox", "params": {} }
   ],

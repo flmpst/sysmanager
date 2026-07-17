@@ -9,8 +9,9 @@ import (
 
 // Action represents a system action being authorized.
 type Action struct {
-	Method string // DBus method name, e.g. "Commit"
-	Target string // affected target, e.g. "sshd" or "firewall"
+	Method string            // DBus method name, e.g. "Commit"
+	Target string            // affected target, e.g. "sshd" or "firewall"
+	Extra  map[string]string // extra context passed to polkit (e.g. "action_type" for AddAction)
 }
 
 // Result represents an authorization decision.
@@ -142,6 +143,9 @@ func (p *PolkitAuthorizer) Authorize(sender dbus.Sender, act Action) *Result {
 	details := map[string]string{}
 	if act.Target != "" {
 		details["target"] = act.Target
+	}
+	for k, v := range act.Extra {
+		details[k] = v
 	}
 
 	var res polkitAuthResult

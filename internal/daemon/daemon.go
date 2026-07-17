@@ -7,6 +7,7 @@ import (
 
 	"codeberg.org/flmp/sysmanager/internal/backend/config"
 	"codeberg.org/flmp/sysmanager/internal/backend/fmpm"
+	"codeberg.org/flmp/sysmanager/internal/backend/network"
 	"codeberg.org/flmp/sysmanager/internal/backend/packagekit"
 	"codeberg.org/flmp/sysmanager/internal/backend/service"
 	"codeberg.org/flmp/sysmanager/libsyscore/auth"
@@ -45,6 +46,7 @@ type Daemon struct {
 	svcB       *service.Backend
 	snapMgr    *restore.Manager
 	hwBackend  *hardware.LinuxBackend
+	netClient  *network.Client
 	modules    []extension.Module
 }
 
@@ -104,6 +106,7 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 	}
 	snapMgr := restore.NewManager(snapDir, simulate)
 	hwBackend := hardware.New()
+	netClient := network.New()
 
 	fmpmB, _ := backends["fmpm"].(*fmpm.Backend)
 	pkB, _ := backends["package"].(*packagekit.Backend)
@@ -124,6 +127,7 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 		svcB:       svcB,
 		snapMgr:    snapMgr,
 		hwBackend:  hwBackend,
+		netClient:  netClient,
 		modules:    extension.GetAll(),
 	}, nil
 }
@@ -249,7 +253,12 @@ func (d *Daemon) logEvent(txID, eventType, payload string) {
 
 // checkAuth wraps the authorizer and returns a DBus error if forbidden.
 func (d *Daemon) checkAuth(sender dbus.Sender, method, target string) *dbus.Error {
-	result := d.authorizer.Authorize(sender, auth.Action{Method: method, Target: target})
+	return d.checkAuthDetails(sender, method, target, nil)
+}
+
+// checkAuthDetails is checkAuth with extra context forwarded to polkit.
+func (d *Daemon) checkAuthDetails(sender dbus.Sender, method, target string, extra map[string]string) *dbus.Error {
+	result := d.authorizer.Authorize(sender, auth.Action{Method: method, Target: target, Extra: extra})
 	if !result.Allowed {
 		log.Warn("authorization denied", "sender", sender, "method", method, "target", target, "reason", result.Reason)
 		return dbus.MakeFailedError(fmt.Errorf("authorization denied: %s", result.Reason))

@@ -46,6 +46,7 @@ type Transaction struct {
 	StateBefore *state.SystemState `json:"state_before"`
 	StateAfter  *state.SystemState `json:"state_after"`
 	Status      TxStatus           `json:"status"`
+	Reason      string             `json:"reason,omitempty"`
 	CreatedAt   time.Time          `json:"created_at"`
 	CommittedAt *time.Time         `json:"committed_at,omitempty"`
 }
@@ -199,6 +200,16 @@ func (m *Manager) Cancel(tx *Transaction) error {
 	tx.Status = StatusCancelled
 	now := time.Now()
 	tx.CommittedAt = &now
+	return m.journal.Save(tx)
+}
+
+// SetReason attaches a human-readable reason to a pending transaction
+// (e.g. "user clicked Install firefox" or "sysman install --reason ...").
+func (m *Manager) SetReason(tx *Transaction, reason string) error {
+	if tx.Status != StatusPending {
+		return errors.New("transaction is not pending")
+	}
+	tx.Reason = reason
 	return m.journal.Save(tx)
 }
 

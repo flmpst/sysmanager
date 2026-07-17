@@ -1,0 +1,59 @@
+// SysManager polkit rules — granular authorization beyond .policy defaults.
+//
+// Evaluation order: rules run first; unmatched checks fall back to the
+// defaults in org.flmp.SysManager.policy (read-only = yes, mutating =
+// auth_admin_keep).
+//
+// Context available to each rule:
+//   action.id                — e.g. "org.flmp.SysManager.AddAction"
+//   action.lookup("target")  — action target (package/unit/path), when set
+//   action.lookup("action_type") — for AddAction: install/remove/enable/...
+//   subject                  — subject.active / subject.local / subject.user
+
+polkit.addRule(function (action, subject) {
+    // Package install without password for active local sessions.
+    // Removal still requires admin auth (see .policy defaults), and
+    // essential packages are denied outright below.
+    if (action.id == "org.flmp.SysManager.AddAction" &&
+        action.lookup("action_type") == "install" &&
+        subject.active && subject.local) {
+        return polkit.Result.YES;
+    }
+});
+
+polkit.addRule(function (action, subject) {
+    // Never allow removing essential system components, even for admins.
+    if (action.id == "org.flmp.SysManager.AddAction" &&
+        action.lookup("action_type") == "remove") {
+        var essential = [
+            "glibc", "systemd", "dbus", "polkit", "linux", "linux-firmware",
+            "NetworkManager", "pipewire", "mesa", "sudo", "sysmanager"
+        ];
+        var target = action.lookup("target");
+        for (var i = 0; i < essential.length; i++) {
+            if (target == essential[i]) {
+                return polkit.Result.NO;
+            }
+        }
+    }
+});
+
+polkit.addRule(function (action, subject) {
+    // ReadConfig path grading: secrets always require admin auth (the
+    // .policy default); well-known benign config files are readable by
+    // active local sessions.
+    if (action.id == "org.flmp.SysManager.ReadConfig" &&
+        subject.active && subject.local) {
+        var benign = [
+            "/etc/hostname", "/etc/hosts", "/etc/resolv.conf",
+            "/etc/os-release", "/etc/locale.conf", "/etc/vconsole.conf",
+            "/etc/fstab", "/etc/default/locale"
+        ];
+        var path = action.lookup("target");
+        for (var i = 0; i < benign.length; i++) {
+            if (path == benign[i]) {
+                return polkit.Result.YES;
+            }
+        }
+    }
+});

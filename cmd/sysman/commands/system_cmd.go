@@ -304,3 +304,11 @@ func handleSystemRepair(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	}
 	fmt.Println("  Repair complete.")
 }
+
+func handleSystemReport(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	var path string
+	if err := dbusCall(obj, "CreateDiagnosticBundle").Store(&path); err != nil {
+		Fatal("error: %v", err)
+	}
+	fmt.Printf("  diagnostic bundle: %s\n", path)
+}

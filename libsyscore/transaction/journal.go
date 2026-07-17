@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -57,7 +58,16 @@ func (j *Journal) migrate() error {
 			created_at TEXT NOT NULL
 		)
 	`)
-	return err
+	if err != nil {
+		return err
+	}
+	// schema migration (append-only): reason column
+	if _, err := j.db.Exec(`ALTER TABLE transactions ADD COLUMN reason TEXT NOT NULL DEFAULT ''`); err != nil {
+		if !strings.Contains(err.Error(), "duplicate column") {
+			return fmt.Errorf("migrate reason column: %w", err)
+		}
+	}
+	return nil
 }
 
 func (j *Journal) LogEvent(txID, eventType, payload string) error {
@@ -121,30 +131,31 @@ func (j *Journal) Save(tx *Transaction) error {
 	}
 
 	_, err = j.db.Exec(`INSERT OR REPLACE INTO transactions
-		(id, status, actions, state_before, state_after, created_at, committed_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		tx.ID, string(tx.Status), string(actionsJSON), beforeJSON, afterJSON, created, committed)
+		(id, status, actions, state_before, state_after, created_at, committed_at, reason)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		tx.ID, string(tx.Status), string(actionsJSON), beforeJSON, afterJSON, created, committed, tx.Reason)
 	return err
 }
 
 func (j *Journal) Get(id string) (*Transaction, error) {
-	row := j.db.QueryRow(`SELECT id, status, actions, state_before, state_after, created_at, committed_at
+	row := j.db.QueryRow(`SELECT id, status, actions, state_before, state_after, created_at, committed_at, reason
 		FROM transactions WHERE id = ?`, id)
 	return j.scanTx(row)
 }
 
 func (j *Journal) LastCommitted() (*Transaction, error) {
-	row := j.db.QueryRow(`SELECT id, status, actions, state_before, state_after, created_at, committed_at
+	row := j.db.QueryRow(`SELECT id, status, actions, state_before, state_after, created_at, committed_at, reason
 		FROM transactions WHERE status = 'committed' ORDER BY created_at DESC LIMIT 1`)
 	var id, status, actionsStr string
 	var beforeStr, afterStr, createdStr, committedStr *string
-	if err := row.Scan(&id, &status, &actionsStr, &beforeStr, &afterStr, &createdStr, &committedStr); err != nil {
+	var reason string
+	if err := row.Scan(&id, &status, &actionsStr, &beforeStr, &afterStr, &createdStr, &committedStr, &reason); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil
 		}
 		return nil, err
 	}
-	tx := &Transaction{ID: id, Status: TxStatus(status)}
+	tx := &Transaction{ID: id, Status: TxStatus(status), Reason: reason}
 	json.Unmarshal([]byte(actionsStr), &tx.Actions)
 	if afterStr != nil {
 		json.Unmarshal([]byte(*afterStr), &tx.StateAfter)
@@ -153,7 +164,7 @@ func (j *Journal) LastCommitted() (*Transaction, error) {
 }
 
 func (j *Journal) List() ([]*Transaction, error) {
-	rows, err := j.db.Query(`SELECT id, status, actions, state_before, state_after, created_at, committed_at
+	rows, err := j.db.Query(`SELECT id, status, actions, state_before, state_after, created_at, committed_at, reason
 		FROM transactions ORDER BY created_at DESC`)
 	if err != nil {
 		return nil, err
@@ -178,15 +189,16 @@ type scanner interface {
 func (j *Journal) scanTx(s scanner) (*Transaction, error) {
 	var id, status, actionsStr string
 	var beforeStr, afterStr, createdStr, committedStr *string
+	var reason string
 
-	if err := s.Scan(&id, &status, &actionsStr, &beforeStr, &afterStr, &createdStr, &committedStr); err != nil {
+	if err := s.Scan(&id, &status, &actionsStr, &beforeStr, &afterStr, &createdStr, &committedStr, &reason); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, fmt.Errorf("transaction %s not found", id)
 		}
 		return nil, err
 	}
 
-	tx := &Transaction{ID: id, Status: TxStatus(status)}
+	tx := &Transaction{ID: id, Status: TxStatus(status), Reason: reason}
 	if err := json.Unmarshal([]byte(actionsStr), &tx.Actions); err != nil {
 		return nil, err
 	}

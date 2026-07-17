@@ -33,7 +33,7 @@ func (d *Daemon) BeginTransaction(sender dbus.Sender) (string, *dbus.Error) {
 }
 
 func (d *Daemon) AddAction(sender dbus.Sender, txID, actionType, target, paramsJSON string) *dbus.Error {
-	if err := d.checkAuth(sender, "AddAction", target); err != nil {
+	if err := d.checkAuthDetails(sender, "AddAction", target, map[string]string{"action_type": actionType}); err != nil {
 		return err
 	}
 	tx, txErr := d.manager.Get(txID)
@@ -220,6 +220,20 @@ func (d *Daemon) CancelTransaction(sender dbus.Sender, txID string) *dbus.Error 
 	}
 	log.Info("transaction cancelled", "id", txID)
 	d.logEvent(txID, "TransactionCancelled", "")
+	return nil
+}
+
+func (d *Daemon) SetReason(sender dbus.Sender, txID, reason string) *dbus.Error {
+	if err := d.checkAuth(sender, "SetReason", ""); err != nil {
+		return err
+	}
+	tx, txErr := d.manager.Get(txID)
+	if txErr != nil {
+		return dbus.MakeFailedError(fmt.Errorf("get tx: %w", txErr))
+	}
+	if txErr := d.manager.SetReason(tx, reason); txErr != nil {
+		return dbus.MakeFailedError(fmt.Errorf("set reason: %w", txErr))
+	}
 	return nil
 }
 
@@ -514,6 +528,55 @@ func (d *Daemon) diagnoseAll() []extension.Problem {
 		}
 	}
 	return problems
+}
+
+func (d *Daemon) CreateDiagnosticBundle(sender dbus.Sender) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "CreateDiagnosticBundle", ""); err != nil {
+		return "", err
+	}
+	path, err := d.createDiagnosticBundle()
+	if err != nil {
+		return "", dbus.MakeFailedError(err)
+	}
+	log.Info("diagnostic bundle created", "path", path)
+	return path, nil
+}
+
+func (d *Daemon) NetworkStatus(sender dbus.Sender) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "NetworkStatus", ""); err != nil {
+		return "", err
+	}
+	st, err := d.netClient.Status()
+	if err != nil {
+		return "", dbus.MakeFailedError(err)
+	}
+	b, jErr := json.MarshalIndent(st, "", "  ")
+	if jErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	return string(b), nil
+}
+
+func (d *Daemon) NetworkWifiPower(sender dbus.Sender, enable bool) *dbus.Error {
+	if err := d.checkAuth(sender, "NetworkWifiPower", ""); err != nil {
+		return err
+	}
+	if err := d.netClient.SetWifiPower(enable); err != nil {
+		return dbus.MakeFailedError(err)
+	}
+	log.Info("wifi power changed", "enabled", enable)
+	return nil
+}
+
+func (d *Daemon) NetworkScan(sender dbus.Sender) *dbus.Error {
+	if err := d.checkAuth(sender, "NetworkScan", ""); err != nil {
+		return err
+	}
+	if err := d.netClient.Scan(); err != nil {
+		return dbus.MakeFailedError(err)
+	}
+	log.Info("wifi scan requested")
+	return nil
 }
 
 var launchModules = map[string]string{

@@ -34,6 +34,12 @@ func main() {
 		return
 	}
 
+	args = commands.StripGlobalFlags(args)
+	if len(args) < 1 {
+		commands.HelpHandler(conn, obj, nil)
+		return
+	}
+
 	if args[0] == "help" {
 		commands.HelpHandler(conn, obj, args[1:])
 		return
