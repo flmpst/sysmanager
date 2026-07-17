@@ -57,14 +57,14 @@ func newTestDaemon(t *testing.T) *Daemon {
 
 func addService(t *testing.T, d *Daemon, name string) {
 	t.Helper()
-	if err := d.CreateService(name, "[Unit]\nDescription="+name+"\n[Service]\nExecStart=/usr/bin/"+name); err != nil {
+	if err := d.CreateService("", name, "[Unit]\nDescription="+name+"\n[Service]\nExecStart=/usr/bin/"+name); err != nil {
 		t.Fatalf("CreateService(%s): %v", name, err)
 	}
 }
 
 func TestDaemonBeginTransaction(t *testing.T) {
 	d := newTestDaemon(t)
-	txID, err := d.BeginTransaction()
+	txID, err := d.BeginTransaction("", )
 	if err != nil {
 		t.Fatalf("BeginTransaction: %v", err)
 	}
@@ -76,9 +76,9 @@ func TestDaemonBeginTransaction(t *testing.T) {
 func TestDaemonAddAction(t *testing.T) {
 	d := newTestDaemon(t)
 	addService(t, d, "sshd")
-	txID, _ := d.BeginTransaction()
+	txID, _ := d.BeginTransaction("", )
 
-	err := d.AddAction(txID, "enable", "sshd", "{}")
+	err := d.AddAction("", txID, "enable", "sshd", "{}")
 	if err != nil {
 		t.Fatalf("AddAction: %v", err)
 	}
@@ -91,9 +91,9 @@ func TestDaemonAddAction(t *testing.T) {
 
 func TestDaemonAddActionWithParams(t *testing.T) {
 	d := newTestDaemon(t)
-	txID, _ := d.BeginTransaction()
+	txID, _ := d.BeginTransaction("", )
 
-	err := d.AddAction(txID, "modify_config", "/etc/hostname", `{"content":"myhost"}`)
+	err := d.AddAction("", txID, "modify_config", "/etc/hostname", `{"content":"myhost"}`)
 	if err != nil {
 		t.Fatalf("AddAction: %v", err)
 	}
@@ -109,10 +109,10 @@ func TestDaemonAddActionWithParams(t *testing.T) {
 
 func TestDaemonPreview(t *testing.T) {
 	d := newTestDaemon(t)
-	txID, _ := d.BeginTransaction()
-	d.AddAction(txID, "modify_config", "/etc/hostname", `{"content":"myhost"}`)
+	txID, _ := d.BeginTransaction("", )
+	d.AddAction("", txID, "modify_config", "/etc/hostname", `{"content":"myhost"}`)
 
-	result, err := d.Preview(txID)
+	result, err := d.Preview("", txID)
 	if err != nil {
 		t.Fatalf("Preview: %v", err)
 	}
@@ -131,10 +131,10 @@ func TestDaemonPreview(t *testing.T) {
 func TestDaemonCommit(t *testing.T) {
 	d := newTestDaemon(t)
 	addService(t, d, "sshd")
-	txID, _ := d.BeginTransaction()
-	d.AddAction(txID, "enable", "sshd", "{}")
+	txID, _ := d.BeginTransaction("", )
+	d.AddAction("", txID, "enable", "sshd", "{}")
 
-	_, err := d.Commit(txID)
+	_, err := d.Commit("", txID)
 	if err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
@@ -147,11 +147,11 @@ func TestDaemonCommit(t *testing.T) {
 
 func TestDaemonRollback(t *testing.T) {
 	d := newTestDaemon(t)
-	txID, _ := d.BeginTransaction()
-	d.AddAction(txID, "modify_config", "/etc/test.conf", `{"content":"v2"}`)
-	_, _ = d.Commit(txID)
+	txID, _ := d.BeginTransaction("", )
+	d.AddAction("", txID, "modify_config", "/etc/test.conf", `{"content":"v2"}`)
+	_, _ = d.Commit("", txID)
 
-	err := d.Rollback(txID)
+	err := d.Rollback("", txID)
 	if err != nil {
 		t.Fatalf("Rollback: %v", err)
 	}
@@ -165,11 +165,11 @@ func TestDaemonRollback(t *testing.T) {
 func TestDaemonHistory(t *testing.T) {
 	d := newTestDaemon(t)
 	addService(t, d, "sshd")
-	txID, _ := d.BeginTransaction()
-	d.AddAction(txID, "enable", "sshd", "{}")
-	d.Commit(txID)
+	txID, _ := d.BeginTransaction("", )
+	d.AddAction("", txID, "enable", "sshd", "{}")
+	d.Commit("", txID)
 
-	result, err := d.History()
+	result, err := d.History("", )
 	if err != nil {
 		t.Fatalf("History: %v", err)
 	}
@@ -187,19 +187,19 @@ func TestDaemonFullFlow(t *testing.T) {
 	d := newTestDaemon(t)
 	addService(t, d, "sshd")
 
-	txID, err := d.BeginTransaction()
+	txID, err := d.BeginTransaction("", )
 	if err != nil {
 		t.Fatalf("begin: %v", err)
 	}
 
-	if err := d.AddAction(txID, "modify_config", "/etc/hostname", `{"content":"testhost"}`); err != nil {
+	if err := d.AddAction("", txID, "modify_config", "/etc/hostname", `{"content":"testhost"}`); err != nil {
 		t.Fatalf("add config: %v", err)
 	}
-	if err := d.AddAction(txID, "enable", "sshd", "{}"); err != nil {
+	if err := d.AddAction("", txID, "enable", "sshd", "{}"); err != nil {
 		t.Fatalf("add service: %v", err)
 	}
 
-	preview, err := d.Preview(txID)
+	preview, err := d.Preview("", txID)
 	if err != nil {
 		t.Fatalf("preview: %v", err)
 	}
@@ -207,7 +207,7 @@ func TestDaemonFullFlow(t *testing.T) {
 		t.Fatal("expected non-empty preview")
 	}
 
-	if _, err := d.Commit(txID); err != nil {
+	if _, err := d.Commit("", txID); err != nil {
 		t.Fatalf("commit: %v", err)
 	}
 
@@ -222,11 +222,11 @@ func TestDaemonFullFlow(t *testing.T) {
 		t.Fatal("expected sshd in state_after")
 	}
 
-	if err := d.Rollback(txID); err != nil {
+	if err := d.Rollback("", txID); err != nil {
 		t.Fatalf("rollback: %v", err)
 	}
 
-	history, err := d.History()
+	history, err := d.History("", )
 	if err != nil {
 		t.Fatalf("history: %v", err)
 	}
@@ -240,11 +240,11 @@ func TestDaemonFullFlow(t *testing.T) {
 func TestDaemonAddActionNonPendingFails(t *testing.T) {
 	d := newTestDaemon(t)
 	addService(t, d, "sshd")
-	txID, _ := d.BeginTransaction()
-	d.AddAction(txID, "enable", "sshd", "{}")
-	d.Commit(txID)
+	txID, _ := d.BeginTransaction("", )
+	d.AddAction("", txID, "enable", "sshd", "{}")
+	d.Commit("", txID)
 
-	err := d.AddAction(txID, "enable", "ftp", "{}")
+	err := d.AddAction("", txID, "enable", "ftp", "{}")
 	if err == nil {
 		t.Fatal("expected error adding action to committed transaction")
 	}
@@ -252,14 +252,14 @@ func TestDaemonAddActionNonPendingFails(t *testing.T) {
 
 func TestDaemonCommitNonPendingFails(t *testing.T) {
 	d := newTestDaemon(t)
-	txID, _ := d.BeginTransaction()
+	txID, _ := d.BeginTransaction("", )
 
-	_, err := d.Commit(txID)
+	_, err := d.Commit("", txID)
 	if err != nil {
 		t.Fatalf("first commit: %v", err)
 	}
 
-	_, err = d.Commit(txID)
+	_, err = d.Commit("", txID)
 	if err == nil {
 		t.Fatal("expected error committing already committed transaction")
 	}
@@ -267,8 +267,8 @@ func TestDaemonCommitNonPendingFails(t *testing.T) {
 
 func TestDaemonBeginMultipleTransactions(t *testing.T) {
 	d := newTestDaemon(t)
-	tx1, _ := d.BeginTransaction()
-	tx2, _ := d.BeginTransaction()
+	tx1, _ := d.BeginTransaction("", )
+	tx2, _ := d.BeginTransaction("", )
 
 	if tx1 == tx2 {
 		t.Fatal("expected different transaction IDs")
@@ -277,7 +277,7 @@ func TestDaemonBeginMultipleTransactions(t *testing.T) {
 
 func TestDaemonHistoryReturnsEmptyArray(t *testing.T) {
 	d := newTestDaemon(t)
-	result, err := d.History()
+	result, err := d.History("", )
 	if err != nil {
 		t.Fatalf("History: %v", err)
 	}
@@ -293,8 +293,8 @@ func TestDaemonEnvironmentVariables(t *testing.T) {
 	defer os.Unsetenv("SYSMGR_SIMULATE_CONFIG")
 
 	d := newTestDaemon(t)
-	txID, _ := d.BeginTransaction()
-	err := d.AddAction(txID, "modify_config", "/etc/test.conf", `{"content":"data"}`)
+	txID, _ := d.BeginTransaction("", )
+	err := d.AddAction("", txID, "modify_config", "/etc/test.conf", `{"content":"data"}`)
 	if err != nil {
 		t.Fatalf("AddAction: %v", err)
 	}

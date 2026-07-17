@@ -19,8 +19,8 @@ type commitResult struct {
 	DurationMs int64  `json:"duration_ms"`
 }
 
-func (d *Daemon) BeginTransaction() (string, *dbus.Error) {
-	if err := d.checkAuth("BeginTransaction", ""); err != nil {
+func (d *Daemon) BeginTransaction(sender dbus.Sender) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "BeginTransaction", ""); err != nil {
 		return "", err
 	}
 	tx, txErr := d.manager.Begin()
@@ -32,8 +32,8 @@ func (d *Daemon) BeginTransaction() (string, *dbus.Error) {
 	return tx.ID, nil
 }
 
-func (d *Daemon) AddAction(txID, actionType, target, paramsJSON string) *dbus.Error {
-	if err := d.checkAuth("AddAction", target); err != nil {
+func (d *Daemon) AddAction(sender dbus.Sender, txID, actionType, target, paramsJSON string) *dbus.Error {
+	if err := d.checkAuth(sender, "AddAction", target); err != nil {
 		return err
 	}
 	tx, txErr := d.manager.Get(txID)
@@ -61,8 +61,8 @@ func (d *Daemon) AddAction(txID, actionType, target, paramsJSON string) *dbus.Er
 	return nil
 }
 
-func (d *Daemon) Preview(txID string) (string, *dbus.Error) {
-	if err := d.checkAuth("Preview", ""); err != nil {
+func (d *Daemon) Preview(sender dbus.Sender, txID string) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "Preview", ""); err != nil {
 		return "", err
 	}
 	tx, txErr := d.manager.Get(txID)
@@ -78,8 +78,8 @@ func (d *Daemon) Preview(txID string) (string, *dbus.Error) {
 	return diff.JSON(), nil
 }
 
-func (d *Daemon) Commit(txID string) (string, *dbus.Error) {
-	if err := d.checkAuth("Commit", ""); err != nil {
+func (d *Daemon) Commit(sender dbus.Sender, txID string) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "Commit", ""); err != nil {
 		return "", err
 	}
 	tx, txErr := d.manager.Get(txID)
@@ -111,8 +111,8 @@ func (d *Daemon) Commit(txID string) (string, *dbus.Error) {
 	return string(b), nil
 }
 
-func (d *Daemon) Rollback(txID string) *dbus.Error {
-	if err := d.checkAuth("Rollback", ""); err != nil {
+func (d *Daemon) Rollback(sender dbus.Sender, txID string) *dbus.Error {
+	if err := d.checkAuth(sender, "Rollback", ""); err != nil {
 		return err
 	}
 	tx, txErr := d.manager.Get(txID)
@@ -132,16 +132,16 @@ func (d *Daemon) Rollback(txID string) *dbus.Error {
 	return nil
 }
 
-func (d *Daemon) DaemonReload() *dbus.Error {
-	if err := d.checkAuth("DaemonReload", ""); err != nil {
+func (d *Daemon) DaemonReload(sender dbus.Sender) *dbus.Error {
+	if err := d.checkAuth(sender, "DaemonReload", ""); err != nil {
 		return err
 	}
 	d.svcB.DaemonReload()
 	return nil
 }
 
-func (d *Daemon) ListServices() (string, *dbus.Error) {
-	if err := d.checkAuth("ListServices", ""); err != nil {
+func (d *Daemon) ListServices(sender dbus.Sender) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "ListServices", ""); err != nil {
 		return "", err
 	}
 	services, err := d.svcB.ListServices()
@@ -176,8 +176,8 @@ func (d *Daemon) ListServices() (string, *dbus.Error) {
 	return string(b), nil
 }
 
-func (d *Daemon) ReadConfig(path string) (string, *dbus.Error) {
-	if err := d.checkAuth("ReadConfig", path); err != nil {
+func (d *Daemon) ReadConfig(sender dbus.Sender, path string) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "ReadConfig", path); err != nil {
 		return "", err
 	}
 	content, err := d.configB.ReadConfig(path)
@@ -188,8 +188,8 @@ func (d *Daemon) ReadConfig(path string) (string, *dbus.Error) {
 	return content, nil
 }
 
-func (d *Daemon) SearchPackages(query string) (string, *dbus.Error) {
-	if err := d.checkAuth("SearchPackages", ""); err != nil {
+func (d *Daemon) SearchPackages(sender dbus.Sender, query string) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "SearchPackages", ""); err != nil {
 		return "", err
 	}
 	if query == "" {
@@ -207,8 +207,8 @@ func (d *Daemon) SearchPackages(query string) (string, *dbus.Error) {
 	return string(b), nil
 }
 
-func (d *Daemon) CancelTransaction(txID string) *dbus.Error {
-	if err := d.checkAuth("CancelTransaction", ""); err != nil {
+func (d *Daemon) CancelTransaction(sender dbus.Sender, txID string) *dbus.Error {
+	if err := d.checkAuth(sender, "CancelTransaction", ""); err != nil {
 		return err
 	}
 	tx, txErr := d.manager.Get(txID)
@@ -223,8 +223,8 @@ func (d *Daemon) CancelTransaction(txID string) *dbus.Error {
 	return nil
 }
 
-func (d *Daemon) SuggestPackage(name string) (string, bool, *dbus.Error) {
-	if err := d.checkAuth("SuggestPackage", name); err != nil {
+func (d *Daemon) SuggestPackage(sender dbus.Sender, name string) (string, bool, *dbus.Error) {
+	if err := d.checkAuth(sender, "SuggestPackage", name); err != nil {
 		return "", false, err
 	}
 	suggestions := d.pkB.SuggestPackages(name)
@@ -242,8 +242,8 @@ func (d *Daemon) SuggestPackage(name string) (string, bool, *dbus.Error) {
 	return string(b), true, nil
 }
 
-func (d *Daemon) CreateSnapshot(description string) (string, *dbus.Error) {
-	if err := d.checkAuth("CreateSnapshot", ""); err != nil {
+func (d *Daemon) CreateSnapshot(sender dbus.Sender, description string) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "CreateSnapshot", ""); err != nil {
 		return "", err
 	}
 	snap, err := d.snapMgr.Create("/", description)
@@ -254,8 +254,8 @@ func (d *Daemon) CreateSnapshot(description string) (string, *dbus.Error) {
 	return snap.ID, nil
 }
 
-func (d *Daemon) ListSnapshots() (string, *dbus.Error) {
-	if err := d.checkAuth("ListSnapshots", ""); err != nil {
+func (d *Daemon) ListSnapshots(sender dbus.Sender) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "ListSnapshots", ""); err != nil {
 		return "", err
 	}
 	snaps, err := d.snapMgr.List()
@@ -272,8 +272,8 @@ func (d *Daemon) ListSnapshots() (string, *dbus.Error) {
 	return string(b), nil
 }
 
-func (d *Daemon) RollbackSnapshot(id string) *dbus.Error {
-	if err := d.checkAuth("RollbackSnapshot", id); err != nil {
+func (d *Daemon) RollbackSnapshot(sender dbus.Sender, id string) *dbus.Error {
+	if err := d.checkAuth(sender, "RollbackSnapshot", id); err != nil {
 		return err
 	}
 	if err := d.snapMgr.Rollback(id); err != nil {
@@ -283,8 +283,8 @@ func (d *Daemon) RollbackSnapshot(id string) *dbus.Error {
 	return nil
 }
 
-func (d *Daemon) DeleteSnapshot(id string) *dbus.Error {
-	if err := d.checkAuth("DeleteSnapshot", id); err != nil {
+func (d *Daemon) DeleteSnapshot(sender dbus.Sender, id string) *dbus.Error {
+	if err := d.checkAuth(sender, "DeleteSnapshot", id); err != nil {
 		return err
 	}
 	if err := d.snapMgr.Delete(id); err != nil {
@@ -294,8 +294,8 @@ func (d *Daemon) DeleteSnapshot(id string) *dbus.Error {
 	return nil
 }
 
-func (d *Daemon) PackageInfo(name string) (string, *dbus.Error) {
-	if err := d.checkAuth("PackageInfo", name); err != nil {
+func (d *Daemon) PackageInfo(sender dbus.Sender, name string) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "PackageInfo", name); err != nil {
 		return "", err
 	}
 	info, err := d.pkB.PackageInfo(name)
@@ -309,8 +309,8 @@ func (d *Daemon) PackageInfo(name string) (string, *dbus.Error) {
 	return string(b), nil
 }
 
-func (d *Daemon) ListInstalledPackages() (string, *dbus.Error) {
-	if err := d.checkAuth("ListInstalledPackages", ""); err != nil {
+func (d *Daemon) ListInstalledPackages(sender dbus.Sender) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "ListInstalledPackages", ""); err != nil {
 		return "", err
 	}
 	txState := d.manager.LastState()
@@ -337,8 +337,8 @@ func (d *Daemon) ListInstalledPackages() (string, *dbus.Error) {
 	return string(b), nil
 }
 
-func (d *Daemon) SystemStatus() (string, *dbus.Error) {
-	if err := d.checkAuth("SystemStatus", ""); err != nil {
+func (d *Daemon) SystemStatus(sender dbus.Sender) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "SystemStatus", ""); err != nil {
 		return "", err
 	}
 	hw, err := d.hwBackend.Detect()
@@ -377,8 +377,8 @@ func (d *Daemon) SystemStatus() (string, *dbus.Error) {
 	return string(b), nil
 }
 
-func (d *Daemon) GetTransaction(txID string) (string, *dbus.Error) {
-	if err := d.checkAuth("GetTransaction", txID); err != nil {
+func (d *Daemon) GetTransaction(sender dbus.Sender, txID string) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "GetTransaction", txID); err != nil {
 		return "", err
 	}
 	tx, txErr := d.manager.Get(txID)
@@ -392,9 +392,9 @@ func (d *Daemon) GetTransaction(txID string) (string, *dbus.Error) {
 	return string(b), nil
 }
 
-func (d *Daemon) GetSnapshotInfo(id string) (string, *dbus.Error) {
+func (d *Daemon) GetSnapshotInfo(sender dbus.Sender, id string) (string, *dbus.Error) {
 	// delegate to ListSnapshots and filter — restore.Manager has no GetSnapshot by ID
-	if err := d.checkAuth("GetSnapshotInfo", id); err != nil {
+	if err := d.checkAuth(sender, "GetSnapshotInfo", id); err != nil {
 		return "", err
 	}
 	snaps, err := d.snapMgr.List()
@@ -413,8 +413,8 @@ func (d *Daemon) GetSnapshotInfo(id string) (string, *dbus.Error) {
 	return "", dbus.MakeFailedError(fmt.Errorf("snapshot %s not found", id))
 }
 
-func (d *Daemon) History() (string, *dbus.Error) {
-	if err := d.checkAuth("History", ""); err != nil {
+func (d *Daemon) History(sender dbus.Sender) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "History", ""); err != nil {
 		return "", err
 	}
 	txs, txErr := d.manager.History()
@@ -432,8 +432,8 @@ func (d *Daemon) History() (string, *dbus.Error) {
 	return string(b), nil
 }
 
-func (d *Daemon) RepoList() (string, *dbus.Error) {
-	if err := d.checkAuth("RepoList", ""); err != nil {
+func (d *Daemon) RepoList(sender dbus.Sender) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "RepoList", ""); err != nil {
 		return "", err
 	}
 	raw, err := d.fmpmB.RepoList()
@@ -443,8 +443,8 @@ func (d *Daemon) RepoList() (string, *dbus.Error) {
 	return raw, nil
 }
 
-func (d *Daemon) RepoAdd(name, url string, priority int32) *dbus.Error {
-	if err := d.checkAuth("RepoAdd", name); err != nil {
+func (d *Daemon) RepoAdd(sender dbus.Sender, name, url string, priority int32) *dbus.Error {
+	if err := d.checkAuth(sender, "RepoAdd", name); err != nil {
 		return err
 	}
 	if err := d.fmpmB.RepoAdd(name, url, int(priority)); err != nil {
@@ -454,8 +454,8 @@ func (d *Daemon) RepoAdd(name, url string, priority int32) *dbus.Error {
 	return nil
 }
 
-func (d *Daemon) RepoRemove(name string) *dbus.Error {
-	if err := d.checkAuth("RepoRemove", name); err != nil {
+func (d *Daemon) RepoRemove(sender dbus.Sender, name string) *dbus.Error {
+	if err := d.checkAuth(sender, "RepoRemove", name); err != nil {
 		return err
 	}
 	if err := d.fmpmB.RepoRemove(name); err != nil {
@@ -465,8 +465,8 @@ func (d *Daemon) RepoRemove(name string) *dbus.Error {
 	return nil
 }
 
-func (d *Daemon) RepoSync() *dbus.Error {
-	if err := d.checkAuth("RepoSync", ""); err != nil {
+func (d *Daemon) RepoSync(sender dbus.Sender) *dbus.Error {
+	if err := d.checkAuth(sender, "RepoSync", ""); err != nil {
 		return err
 	}
 	if err := d.fmpmB.RepoSync(); err != nil {
@@ -476,8 +476,8 @@ func (d *Daemon) RepoSync() *dbus.Error {
 	return nil
 }
 
-func (d *Daemon) Diagnose() (string, *dbus.Error) {
-	if err := d.checkAuth("Diagnose", ""); err != nil {
+func (d *Daemon) Diagnose(sender dbus.Sender) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "Diagnose", ""); err != nil {
 		return "", err
 	}
 	problems := d.diagnoseAll()
@@ -527,8 +527,8 @@ var launchModules = map[string]string{
 	"network_fallback": "gnome-control-center network",
 }
 
-func (d *Daemon) LaunchModule(name string) (string, *dbus.Error) {
-	if err := d.checkAuth("LaunchModule", name); err != nil {
+func (d *Daemon) LaunchModule(sender dbus.Sender, name string) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "LaunchModule", name); err != nil {
 		return "", err
 	}
 	if cmd, ok := launchModules[name]; ok {
@@ -541,8 +541,8 @@ func (d *Daemon) LaunchModule(name string) (string, *dbus.Error) {
 	return "", dbus.MakeFailedError(fmt.Errorf("unknown module: %s", name))
 }
 
-func (d *Daemon) CreateService(name, content string) *dbus.Error {
-	if err := d.checkAuth("CreateService", name); err != nil {
+func (d *Daemon) CreateService(sender dbus.Sender, name, content string) *dbus.Error {
+	if err := d.checkAuth(sender, "CreateService", name); err != nil {
 		return err
 	}
 

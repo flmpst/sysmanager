@@ -96,7 +96,7 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 		mgr.RegisterBackend(b)
 	}
 
-	authorizer := &auth.AllowAll{}
+	authorizer := selectAuthorizer(mode, simulate)
 
 	snapDir := "/.snapshots"
 	if simulate {
@@ -128,8 +128,26 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 	}, nil
 }
 
-func resolveJournalPath(mode BusMode) string {
-	candidates := []string{}
+// selectAuthorizer picks the authorization backend. Simulation mode always
+// allows everything. On the system bus we use polkit; when the polkit
+// authority is unreachable the authorizer itself fails open with a warning
+// (so minimal/dev systems stay usable). Session-bus development mode and
+// non-Linux platforms allow everything.
+func selectAuthorizer(mode BusMode, simulate bool) auth.Authorizer {
+	if simulate || os.Getenv("SYSMGR_NO_POLKIT") == "1" {
+		return &auth.AllowAll{}
+	}
+	if mode == BusModeSystem {
+		if pk := auth.NewPolkit(); pk != nil {
+			log.Info("authorization via polkit")
+			return pk
+		}
+		log.Warn("polkit/system bus unavailable for authorization — allowing all callers")
+	}
+	return &auth.AllowAll{}
+}
+
+func resolveJournalPath(mode BusMode) string {	candidates := []string{}
 	if mode == BusModeSystem {
 		candidates = append(candidates, "/var/lib/sysmanager")
 	}
@@ -175,6 +193,9 @@ func (d *Daemon) Start() error {
 
 func (d *Daemon) Stop() {
 	log.Info("daemon shutting down")
+	if pk, ok := d.authorizer.(*auth.PolkitAuthorizer); ok {
+		pk.Close()
+	}
 	if d.fmpmB != nil {
 		d.fmpmB.Close()
 	}
@@ -227,10 +248,10 @@ func (d *Daemon) logEvent(txID, eventType, payload string) {
 }
 
 // checkAuth wraps the authorizer and returns a DBus error if forbidden.
-func (d *Daemon) checkAuth(method, target string) *dbus.Error {
-	result := d.authorizer.Authorize(0, auth.Action{Method: method, Target: target})
+func (d *Daemon) checkAuth(sender dbus.Sender, method, target string) *dbus.Error {
+	result := d.authorizer.Authorize(sender, auth.Action{Method: method, Target: target})
 	if !result.Allowed {
-		log.Warn("authorization denied", "method", method, "target", target, "reason", result.Reason)
+		log.Warn("authorization denied", "sender", sender, "method", method, "target", target, "reason", result.Reason)
 		return dbus.MakeFailedError(fmt.Errorf("authorization denied: %s", result.Reason))
 	}
 	return nil

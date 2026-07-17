@@ -12,10 +12,21 @@ Post-1.0: backward compatibility enforced. Prefer appending methods over modifyi
 
 ## Access control
 
-The daemon runs as root on the system bus. Access is restricted by a DBus policy
-(`dist/dbus-1/system.d/org.flmp.SysManager.conf`) allowing only root to own,
-send to, and receive from `org.flmp.SysManager`. Polkit-based per-action
-authorization is planned (see `libsyscore/auth`, currently `AllowAll`).
+The daemon runs as root on the system bus. The DBus policy
+(`dist/dbus-1/system.d/org.flmp.SysManager.conf`) restricts owning the name
+to root but lets any local user call methods. **Per-action authorization is
+enforced by polkit**: each method maps to a polkit action ID
+`org.flmp.SysManager.<Method>` with defaults defined in
+`dist/polkit-1/actions/org.flmp.SysManager.policy`:
+
+- read-only queries (ListServices, History, SystemStatus, …) — allowed for
+  local sessions
+- `ReadConfig` and all mutating methods (Commit, Rollback, CreateService,
+  RepoAdd, …) — `auth_admin_keep`
+
+When the polkit authority is unreachable (minimal/dev systems), the
+authorizer fails open with a logged warning. `SYSMGR_NO_POLKIT=1` forces
+allow-all mode; `--simulate` also allows everything.
 
 ## Conventions
 

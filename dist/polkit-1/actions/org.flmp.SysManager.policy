@@ -1,0 +1,289 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD polkit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/software/polkit/policyconfig-1.dtd">
+<policyconfig>
+  <vendor>SysManager</vendor>
+  <vendor_url>https://codeberg.org/flmp/sysmanager</vendor_url>
+
+
+  <action id="org.flmp.SysManager.Diagnose">
+    <description>Run system diagnostics</description>
+    <message>Authentication is required to run system diagnostics</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.GetSnapshotInfo">
+    <description>Show snapshot information</description>
+    <message>Authentication is required to show snapshot information</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.GetTransaction">
+    <description>Inspect a transaction</description>
+    <message>Authentication is required to inspect a transaction</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.History">
+    <description>List transaction history</description>
+    <message>Authentication is required to list transaction history</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.LaunchModule">
+    <description>Open a desktop settings module</description>
+    <message>Authentication is required to open a desktop settings module</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.ListInstalledPackages">
+    <description>List installed packages</description>
+    <message>Authentication is required to list installed packages</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.ListServices">
+    <description>List system services</description>
+    <message>Authentication is required to list system services</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.ListSnapshots">
+    <description>List system snapshots</description>
+    <message>Authentication is required to list system snapshots</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.PackageInfo">
+    <description>Show package information</description>
+    <message>Authentication is required to show package information</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.Preview">
+    <description>Preview a transaction</description>
+    <message>Authentication is required to preview a transaction</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.RepoList">
+    <description>List software repositories</description>
+    <message>Authentication is required to list software repositories</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.SearchPackages">
+    <description>Search software packages</description>
+    <message>Authentication is required to search software packages</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.SuggestPackage">
+    <description>Suggest package names</description>
+    <message>Authentication is required to suggest package names</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.SystemStatus">
+    <description>Show system status</description>
+    <message>Authentication is required to show system status</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.ReadConfig">
+    <description>Read system configuration files</description>
+    <message>Authentication is required to read system configuration files</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.AddAction">
+    <description>Add an action to a transaction</description>
+    <message>Authentication is required to add an action to a transaction</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.BeginTransaction">
+    <description>Begin a system transaction</description>
+    <message>Authentication is required to begin a system transaction</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.CancelTransaction">
+    <description>Cancel a transaction</description>
+    <message>Authentication is required to cancel a transaction</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.Commit">
+    <description>Commit a system transaction</description>
+    <message>Authentication is required to commit a system transaction</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.CreateService">
+    <description>Create a systemd service</description>
+    <message>Authentication is required to create a systemd service</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.CreateSnapshot">
+    <description>Create a system snapshot</description>
+    <message>Authentication is required to create a system snapshot</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.DaemonReload">
+    <description>Reload systemd unit files</description>
+    <message>Authentication is required to reload systemd unit files</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.DeleteSnapshot">
+    <description>Delete a system snapshot</description>
+    <message>Authentication is required to delete a system snapshot</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.RepoAdd">
+    <description>Add a software repository</description>
+    <message>Authentication is required to add a software repository</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.RepoRemove">
+    <description>Remove a software repository</description>
+    <message>Authentication is required to remove a software repository</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.RepoSync">
+    <description>Refresh software repositories</description>
+    <message>Authentication is required to refresh software repositories</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.Rollback">
+    <description>Roll back a transaction</description>
+    <message>Authentication is required to roll back a transaction</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.RollbackSnapshot">
+    <description>Roll back to a snapshot</description>
+    <message>Authentication is required to roll back to a snapshot</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+  </action>
+
+</policyconfig>

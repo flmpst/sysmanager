@@ -6,7 +6,7 @@ import (
 
 func TestAllowAll(t *testing.T) {
 	a := &AllowAll{}
-	r := a.Authorize(0, Action{Method: "Commit", Target: "anything"})
+	r := a.Authorize("", Action{Method: "Commit", Target: "anything"})
 	if !r.Allowed {
 		t.Fatal("AllowAll should allow everything")
 	}
@@ -14,7 +14,7 @@ func TestAllowAll(t *testing.T) {
 
 func TestDenyAll(t *testing.T) {
 	a := &DenyAll{}
-	r := a.Authorize(0, Action{Method: "BeginTransaction", Target: ""})
+	r := a.Authorize("", Action{Method: "BeginTransaction", Target: ""})
 	if r.Allowed {
 		t.Fatal("DenyAll should deny everything")
 	}
@@ -29,7 +29,7 @@ func TestSimplePolicyAllow(t *testing.T) {
 			{Method: "Commit", Require: "auth_admin"},
 		},
 	}
-	r := a.Authorize(0, Action{Method: "Commit", Target: ""})
+	r := a.Authorize("", Action{Method: "Commit", Target: ""})
 	if !r.Allowed {
 		t.Fatal("SimplePolicy should allow Commit with auth_admin rule")
 	}
@@ -41,7 +41,7 @@ func TestSimplePolicyDeny(t *testing.T) {
 			{Method: "DeleteSystemPackage", Require: "no"},
 		},
 	}
-	r := a.Authorize(0, Action{Method: "DeleteSystemPackage", Target: "kernel"})
+	r := a.Authorize("", Action{Method: "DeleteSystemPackage", Target: "kernel"})
 	if r.Allowed {
 		t.Fatal("SimplePolicy should deny with no rule")
 	}
@@ -56,7 +56,7 @@ func TestSimplePolicyNoMatchDefaultsAllow(t *testing.T) {
 			{Method: "Commit", Require: "auth_admin"},
 		},
 	}
-	r := a.Authorize(0, Action{Method: "History", Target: ""})
+	r := a.Authorize("", Action{Method: "History", Target: ""})
 	if !r.Allowed {
 		t.Fatal("unmatched methods should default to allow")
 	}
@@ -69,7 +69,7 @@ func TestSimplePolicyEmptyRuleAllowsAll(t *testing.T) {
 		},
 	}
 	for _, m := range []string{"Commit", "History", "BeginTransaction"} {
-		r := a.Authorize(0, Action{Method: m, Target: ""})
+		r := a.Authorize("", Action{Method: m, Target: ""})
 		if !r.Allowed {
 			t.Fatalf("empty method rule should match all, got deny on %s", m)
 		}

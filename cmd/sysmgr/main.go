@@ -71,6 +71,15 @@ func main() {
 			}
 		}
 
+		polkitPolicySrc := filepath.Join(filepath.Dir(binPath), "dist", "polkit-1", "actions", "org.flmp.SysManager.policy")
+		polkitPolicyDst := "/usr/share/polkit-1/actions/org.flmp.SysManager.policy"
+		if data, err := os.ReadFile(polkitPolicySrc); err == nil {
+			if err := os.WriteFile(polkitPolicyDst, data, 0644); err != nil {
+				fmt.Fprintf(os.Stderr, "sysmgr --install: write polkit policy: %v\n", err)
+				os.Exit(1)
+			}
+		}
+
 		for _, cmd := range [][]string{
 			{"systemctl", "daemon-reload"},
 			{"systemctl", "enable", "--now", "sysmgr"},
