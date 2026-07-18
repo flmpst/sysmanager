@@ -1,9 +1,0 @@
-/home/alhsk/sysmanager/build-sre-gui/CMakeFiles/sre-gui.dir
-/home/alhsk/sysmanager/build-sre-gui/CMakeFiles/edit_cache.dir
-/home/alhsk/sysmanager/build-sre-gui/CMakeFiles/rebuild_cache.dir
-/home/alhsk/sysmanager/build-sre-gui/CMakeFiles/list_install_components.dir
-/home/alhsk/sysmanager/build-sre-gui/CMakeFiles/install.dir
-/home/alhsk/sysmanager/build-sre-gui/CMakeFiles/install/local.dir
-/home/alhsk/sysmanager/build-sre-gui/CMakeFiles/install/strip.dir
-/home/alhsk/sysmanager/build-sre-gui/CMakeFiles/sre-gui_autogen_timestamp_deps.dir
-/home/alhsk/sysmanager/build-sre-gui/CMakeFiles/sre-gui_autogen.dir
