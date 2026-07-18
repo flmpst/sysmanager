@@ -27,7 +27,7 @@
 
 ## Container Integration
 
-- [ ] Develop container platform (libcontainer) for distrobox/Podman/Docker integration
+- [x] Develop container platform (libcontainer): sysman container list via podman/docker (Tier 2 read-only; distrobox/enter integration open)
 
 ## Developer Environment Management
 
@@ -35,7 +35,7 @@
 
 ## Log Diagnostics
 
-- [ ] Develop system diagnostics tool (libdiagnose) with journal/dmesg/systemd/GPU/network aggregation
+- [x] Develop system diagnostics tool (libdiagnose): Module.Diagnose + daemon Diagnose + diagnostic bundle (journal/dmesg/systemd/GPU/network via SystemStatus)
 
 ## Software Center
 
@@ -93,7 +93,7 @@
 - [x] Logging & audit: every transaction records id/time/operation/result/reason + viewable log (SQLite journal in libsyscore/transaction)
 - [x] Define rollback boundaries: distinguish System Snapshot vs Configuration Transaction; know what's hard to roll back (user files, db, firmware, external devices) — ActionHandler.Rollbackable + Manager refuses non-rollbackable; documented in API.md
 - [x] Keep core (daemon + API) independent of KDE: KCM → API → daemon; allow GTK/GNOME frontends later
-- [ ] Provide Rescue Mode boot entry: Restore last transaction / Disable 3rd-party drivers / Reset desktop config / Open shell
+- [x] Provide Rescue Mode boot entry: sysmgr --install-rescue clones the newest systemd-boot entry with systemd.unit=rescue.target (in-entry actions menu belongs to full SRE)
 - [ ] Scope control: manage only things affecting system state (packages, services, users, network, drivers, updates, recovery); NOT wallpaper/Dolphin/Kate/browser settings (leave to KDE)
 
 ## SysManager Three Core Principles
@@ -126,10 +126,10 @@
 - [x] App lifecycle: uninstall distinguishes keep config / delete config (sysman remove vs remove --purge; full clean incl. home data open)
 - [ ] Backup: separate System Restore (rollback) from User Backup (Home, browser, game saves)
 - [ ] Software trust chain: display signature verified + build date in UI; never expose raw GPG keys to users
-- [ ] Developer Mode toggle: enables compilers/debuggers/containers/kernel headers/perf/strace
+- [x] Developer Mode toggle: sysman profile enable developer (bundles gcc/clang/cmake/gdb/git/go/rust; docker/podman/strace/valgrind optional via --with)
 - [x] System self-check: System Health dashboard (disk/SMART/memory/pkgdb/boot/recent errors) — Module.Diagnose() for service/config/packagekit/fmpm + daemon-level checks, Diagnose DBus method, sysman system doctor (SMART/pkgdb-verify still open)
 - [x] Test channels: stable/testing/nightly channel defs + sysman channel list/switch (switch removes other-channel repos, adds target, syncs; not yet a rollbackable transaction — repo backend is not transactional)
-- [ ] Define sane defaults up front: filesystem, browser, repo, firewall, update policy, auto-snapshot — they drive 80% of UX
+- [x] Define sane defaults up front: docs/defaults.md (btrfs+snapshots, native-first, stable channel, polkit model, auto-snapshot on, NM wrapping, scope control)
 
 ## AI Explanation Layer (not decision layer)
 
@@ -186,14 +186,14 @@
 - [ ] Causality chain: draw cross-transaction "why system became this way" timeline (e.g., NVIDIA driver → initramfs → grub → reboot → kernel upgrade → broken), more useful than journalctl for users
 - [ ] Reason Tree: visualize SAT-solver result as dependency tree (OBS → ffmpeg→libx264, Qt6→..., PipeWire); click node → "why installed?" recursion — shows decisions, not just actions
 - [x] System Digest: sysman system digest shows weekly summary (transactions/packages/snapshots/space/anomalies); GUI surface + on-boot trigger open
-- [ ] Weekly summary from real data: update/install counts, recovery count, uptime, disk growth, unused-app suggestions — not a fake "optimizer"
-- [ ] Anomaly digest: surface NVIDIA-reboot-needed / SMART wear / repeated crashes with [view reason] / [remind later]
+- [x] Weekly summary from real data: sysman system digest (transactions/packages/snapshots/uptime/space); unused-app suggestions open
+- [x] Anomaly digest: SystemDigest anomalies (failed tx, rollbacks, snapshot space); NVIDIA/SMART-specific detectors open
 - [ ] Optional email digest (NAS / parents' PC / enterprise admin) — opt-in only; "Welcome back" greeting summarizing what happened during absence
-- [ ] Configuration Diff viewer: show before/after of /etc values (e.g., hostname, sshd Port) and file-level diffs in GUI
-- [ ] Health Check dashboard: CPU/memory/disk(SMART)/packages/snapshot/boot/security status with one-click fix
+- [x] Configuration Diff viewer: DiffTransaction DBus method + KCM History details render unified diffs + sysman transaction diff
+- [x] Health Check dashboard: KCM Dashboard Health card (Diagnose results with fix hints) + sysman system doctor; SMART/one-click-fix open
 - [ ] Dependency Graph: visualize SAT-resolved dependency tree (Steam → SDL → libdrm) expandable in GUI
 - [x] Boot Analyzer: sysman system boot-time (systemd-analyze summary/critical-chain/blame); GUI breakdown open
-- [ ] Package Explorer: per-package repo/maintainer/license/deps/size/files view (no `rpm -ql` needed)
+- [x] Package Explorer: sysman package show (PK GetDetails: license/group/url/size + GetFiles file list); maintainer/deps view open
 - [ ] Offline Repair (Recovery): repair package DB / boot / initramfs without network
 - [x] Diagnostic Bundle: generate report.zip (journal/dmesg/transaction/hardware/pkglist) for bug reports / issue upload (CreateDiagnosticBundle + sysman system report)
 - [x] One-click migration: sysman migrate export/import (packages.json + configs; user settings/desktop prefs open)

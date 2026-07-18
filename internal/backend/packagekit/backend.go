@@ -215,6 +215,49 @@ func (b *Backend) RepoRemove(name string) error {
 	return fmt.Errorf("packagekit: repo management not supported")
 }
 
+// PackageDetails combines repo metadata, PK GetDetails, and owned files.
+type PackageDetails struct {
+	RepoPkgInfo
+	License string   `json:"license,omitempty"`
+	Group   string   `json:"group,omitempty"`
+	URL     string   `json:"url,omitempty"`
+	Size    uint64   `json:"size,omitempty"`
+	Files   []string `json:"files,omitempty"`
+}
+
+// PackageDetails resolves the package and enriches it with PK details and
+// the owned-file list (file list only for installed packages).
+func (b *Backend) PackageDetails(name string) (*PackageDetails, error) {
+	info, err := b.PackageInfo(name)
+	if err != nil {
+		return nil, err
+	}
+	out := &PackageDetails{RepoPkgInfo: *info}
+	if b.simulate {
+		out.License = "GPL-3.0"
+		out.Group = "system"
+		return out, nil
+	}
+	pkgs, err := resolveTx("Resolve", "", []string{name}, uint32(0))
+	if err != nil || len(pkgs) == 0 {
+		return out, nil
+	}
+	pkgID := pkgs[0].PackageID
+	if d, err := getDetails(pkgID); err == nil {
+		out.License = d.License
+		out.Group = d.Group
+		out.URL = d.URL
+		out.Size = d.Size
+		if d.Detail != "" {
+			out.Description = d.Detail
+		}
+	}
+	if files, err := getFiles(pkgID); err == nil {
+		out.Files = files
+	}
+	return out, nil
+}
+
 func (b *Backend) RepoSync() error {
 	if b.simulate {
 		return nil

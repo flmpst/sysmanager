@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"codeberg.org/flmp/sysmanager/internal/backend/container"
 	"codeberg.org/flmp/sysmanager/internal/backend/packagekit"
 	"codeberg.org/flmp/sysmanager/libsyscore/extension"
 	"codeberg.org/flmp/sysmanager/libsyscore/log"
@@ -410,6 +411,23 @@ func (d *Daemon) GetTransaction(sender dbus.Sender, txID string) (string, *dbus.
 	return string(b), nil
 }
 
+// DiffTransaction returns the state diff a committed (or pending)
+// transaction produced / would produce, in the same schema as Preview.
+func (d *Daemon) DiffTransaction(sender dbus.Sender, txID string) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "DiffTransaction", txID); err != nil {
+		return "", err
+	}
+	tx, txErr := d.manager.Get(txID)
+	if txErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("get tx: %w", txErr))
+	}
+	if tx.StateBefore == nil || tx.StateAfter == nil {
+		return `{"entries":[]}`, nil
+	}
+	diff := tx.StateBefore.Diff(tx.StateAfter)
+	return diff.JSON(), nil
+}
+
 func (d *Daemon) GetSnapshotInfo(sender dbus.Sender, id string) (string, *dbus.Error) {
 	// delegate to ListSnapshots and filter — restore.Manager has no GetSnapshot by ID
 	if err := d.checkAuth(sender, "GetSnapshotInfo", id); err != nil {
@@ -715,6 +733,39 @@ func (d *Daemon) GetUpdates(sender dbus.Sender) (string, *dbus.Error) {
 		updates = []packagekit.UpdateInfo{}
 	}
 	b, jErr := json.MarshalIndent(updates, "", "  ")
+	if jErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	return string(b), nil
+}
+
+func (d *Daemon) ListContainers(sender dbus.Sender) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "ListContainers", ""); err != nil {
+		return "", err
+	}
+	cts, err := d.ctClient.List()
+	if err != nil {
+		return "", dbus.MakeFailedError(err)
+	}
+	if cts == nil {
+		cts = []container.Container{}
+	}
+	b, jErr := json.MarshalIndent(cts, "", "  ")
+	if jErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	return string(b), nil
+}
+
+func (d *Daemon) PackageDetails(sender dbus.Sender, name string) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "PackageDetails", name); err != nil {
+		return "", err
+	}
+	details, err := d.pkB.PackageDetails(name)
+	if err != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("package details: %w", err))
+	}
+	b, jErr := json.MarshalIndent(details, "", "  ")
 	if jErr != nil {
 		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
 	}

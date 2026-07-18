@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 
 	"codeberg.org/flmp/sysmanager/internal/backend/config"
+	"codeberg.org/flmp/sysmanager/internal/backend/container"
 	"codeberg.org/flmp/sysmanager/internal/backend/fmpm"
 	"codeberg.org/flmp/sysmanager/internal/backend/network"
 	"codeberg.org/flmp/sysmanager/internal/backend/packagekit"
@@ -47,6 +48,7 @@ type Daemon struct {
 	snapMgr    *restore.Manager
 	hwBackend  *hardware.LinuxBackend
 	netClient  *network.Client
+	ctClient   *container.Client
 	modules    []extension.Module
 }
 
@@ -107,6 +109,7 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 	snapMgr := restore.NewManager(snapDir, simulate)
 	hwBackend := hardware.New()
 	netClient := network.New()
+	ctClient := container.New()
 
 	fmpmB, _ := backends["fmpm"].(*fmpm.Backend)
 	pkB, _ := backends["package"].(*packagekit.Backend)
@@ -128,6 +131,7 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 		snapMgr:    snapMgr,
 		hwBackend:  hwBackend,
 		netClient:  netClient,
+		ctClient:   ctClient,
 		modules:    extension.GetAll(),
 	}, nil
 }

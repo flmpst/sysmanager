@@ -71,6 +71,70 @@ func handlePackageInfo(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	fmt.Printf("  Repository:  %s\n", info.Repository)
 }
 
+func handlePackageShow(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	if len(args) < 1 {
+		Fatal("usage: sysman package show <name>")
+	}
+	name := args[0]
+
+	var raw string
+	if err := obj.Call(Iface+".PackageDetails", 0, name).Store(&raw); err != nil {
+		Fatal("error: %v", err)
+	}
+	var d struct {
+		Name         string   `json:"name"`
+		Version      string   `json:"version"`
+		Architecture string   `json:"architecture"`
+		Description  string   `json:"description"`
+		Repository   string   `json:"repository"`
+		License      string   `json:"license,omitempty"`
+		Group        string   `json:"group,omitempty"`
+		URL          string   `json:"url,omitempty"`
+		Size         uint64   `json:"size,omitempty"`
+		Files        []string `json:"files,omitempty"`
+	}
+	if err := json.Unmarshal([]byte(raw), &d); err != nil {
+		Fatal("error: %v", err)
+	}
+
+	fmt.Printf("  %-12s %s\n", "name:", d.Name)
+	fmt.Printf("  %-12s %s\n", "version:", d.Version)
+	if d.Architecture != "" {
+		fmt.Printf("  %-12s %s\n", "arch:", d.Architecture)
+	}
+	if d.Repository != "" {
+		fmt.Printf("  %-12s %s\n", "repo:", d.Repository)
+	}
+	if d.License != "" {
+		fmt.Printf("  %-12s %s\n", "license:", d.License)
+	}
+	if d.Group != "" {
+		fmt.Printf("  %-12s %s\n", "group:", d.Group)
+	}
+	if d.URL != "" {
+		fmt.Printf("  %-12s %s\n", "url:", d.URL)
+	}
+	if d.Size > 0 {
+		fmt.Printf("  %-12s %s\n", "size:", bytesHuman(int64(d.Size)))
+	}
+	if d.Description != "" {
+		fmt.Printf("  %-12s %s\n", "summary:", d.Description)
+	}
+	if len(d.Files) > 0 {
+		fmt.Printf("\n  files (%d):\n", len(d.Files))
+		limit := len(d.Files)
+		if limit > 30 {
+			limit = 30
+		}
+		for _, f := range d.Files[:limit] {
+			fmt.Printf("    %s\n", f)
+		}
+		if len(d.Files) > 30 {
+			fmt.Printf("    ... (%d more)\n", len(d.Files)-30)
+		}
+	}
+}
+
 func handlePackageList(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	var raw string
 	err := obj.Call(Iface+".ListInstalledPackages", 0).Store(&raw)

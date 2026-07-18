@@ -69,6 +69,8 @@ void HistoryPage::showDetails(const QString &txId)
     QStringList lines;
     lines << QStringLiteral("ID: %1").arg(tx[QStringLiteral("id")].toString());
     lines << QStringLiteral("Status: %1").arg(tx[QStringLiteral("status")].toString());
+    if (tx.contains(QStringLiteral("reason")))
+        lines << QStringLiteral("Reason: %1").arg(tx[QStringLiteral("reason")].toString());
     lines << QStringLiteral("Created: %1").arg(tx[QStringLiteral("created_at")].toString());
     if (tx.contains(QStringLiteral("committed_at")))
         lines << QStringLiteral("Committed: %1").arg(tx[QStringLiteral("committed_at")].toString());
@@ -93,6 +95,32 @@ void HistoryPage::showDetails(const QString &txId)
                 line += QStringLiteral("  [%1]").arg(kv.join(QStringLiteral(", ")));
         }
         lines << line;
+    }
+
+    // state diff (file-level unified diffs for configs)
+    QDBusReply<QString> diffReply = m_iface->call(QStringLiteral("DiffTransaction"), txId);
+    if (diffReply.isValid()) {
+        QJsonArray entries = QJsonDocument::fromJson(diffReply.value().toUtf8())
+                                 .object()[QStringLiteral("entries")].toArray();
+        if (!entries.isEmpty()) {
+            lines << QString();
+            lines << QStringLiteral("Changes:");
+            for (const auto &e : entries) {
+                QJsonObject entry = e.toObject();
+                QString head = QStringLiteral("  %1 %2/%3")
+                    .arg(entry[QStringLiteral("type")].toString(),
+                         entry[QStringLiteral("component")].toString(),
+                         entry[QStringLiteral("key")].toString());
+                if (entry.contains(QStringLiteral("field")))
+                    head += QStringLiteral(".") + entry[QStringLiteral("field")].toString();
+                lines << head;
+                QString body = entry[QStringLiteral("body")].toString();
+                if (!body.isEmpty()) {
+                    for (const auto &bl : body.split(QLatin1Char('\n')))
+                        lines << QStringLiteral("    ") + bl;
+                }
+            }
+        }
     }
 
     auto *mb = new QMessageBox(this);

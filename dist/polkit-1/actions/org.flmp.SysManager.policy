@@ -366,4 +366,33 @@
     </defaults>
   </action>
 
+  <action id="org.flmp.SysManager.DiffTransaction">
+    <description>Show transaction diff</description>
+    <message>Authentication is required to show transaction diff</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.ListContainers">
+    <description>List containers</description>
+    <message>Authentication is required to list containers</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
+
+  <action id="org.flmp.SysManager.PackageDetails">
+    <description>Show detailed package metadata</description>
+    <message>Authentication is required to show detailed package metadata</message>
+    <defaults>
+      <allow_any>yes</allow_any>
+      <allow_inactive>yes</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+  </action>
 </policyconfig>

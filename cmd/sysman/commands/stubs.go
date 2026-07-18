@@ -47,6 +47,13 @@ func init() {
 			},
 		},
 		Command{
+			Name:        "container",
+			Description: "Container integration (podman/docker)",
+			Subcommands: []Command{
+				{Name: "list", Description: "List containers", Handler: handleContainerList},
+			},
+		},
+		Command{
 			Name:        "system",
 			Description: "System diagnostics",
 			Subcommands: []Command{

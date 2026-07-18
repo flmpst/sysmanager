@@ -106,8 +106,137 @@ func resolveTx(method string, args ...any) ([]pkPackage, error) {
 	}
 }
 
-func waitForTx(conn *dbus.Conn, txPath dbus.ObjectPath) error {
+type PkDetails struct {
+	License string
+	Group   string
+	Detail  string
+	URL     string
+	Size    uint64
+}
+
+// getDetails fetches package metadata via GetDetails.
+func getDetails(packageID string) (*PkDetails, error) {
+	conn, err := connect()
+	if err != nil {
+		return nil, fmt.Errorf("packagekit dbus: %w", err)
+	}
+	defer conn.Close()
+
+	obj := conn.Object(pkBusName, pkPath)
+	var txPath dbus.ObjectPath
+	call := obj.Call(pkIface+".GetDetails", 0, []string{packageID})
+	if call.Err != nil {
+		return nil, fmt.Errorf("packagekit GetDetails: %w", call.Err)
+	}
+	if err := call.Store(&txPath); err != nil {
+		return nil, fmt.Errorf("packagekit store GetDetails: %w", err)
+	}
+
 	ch := make(chan *dbus.Signal, 100)
+	conn.Signal(ch)
+	defer conn.RemoveSignal(ch)
+	match := fmt.Sprintf("type='signal',interface='%s',path='%s'", pkTxIface, txPath)
+	conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, match)
+	defer conn.BusObject().Call("org.freedesktop.DBus.RemoveMatch", 0, match)
+
+	timeout := time.After(30 * time.Second)
+	for {
+		select {
+		case signal := <-ch:
+			switch signal.Name {
+			case pkTxIface + ".Details":
+				if len(signal.Body) >= 6 {
+					d := &PkDetails{}
+					d.License, _ = signal.Body[1].(string)
+					d.Detail, _ = signal.Body[3].(string)
+					d.URL, _ = signal.Body[4].(string)
+					d.Size, _ = signal.Body[5].(uint64)
+					if g, ok := signal.Body[2].(uint32); ok {
+						d.Group = pkGroupName(g)
+					}
+					return d, nil
+				}
+			case pkTxIface + ".Finished":
+				return nil, fmt.Errorf("packagekit: no details for %s", packageID)
+			case pkTxIface + ".Error":
+				if len(signal.Body) >= 2 {
+					details, _ := signal.Body[1].(string)
+					return nil, fmt.Errorf("packagekit: %s", details)
+				}
+			}
+		case <-timeout:
+			return nil, fmt.Errorf("packagekit GetDetails timed out")
+		}
+	}
+}
+
+func pkGroupName(g uint32) string {
+	names := map[uint32]string{
+		1: "accessibility", 2: "accessories", 3: "admin-tools", 4: "communication",
+		5: "desktop-gnome", 6: "desktop-kde", 7: "desktop-other", 8: "desktop-xfce",
+		9: "education", 10: "fonts", 11: "games", 12: "graphics", 13: "internet",
+		14: "legacy", 15: "localization", 16: "maps", 17: "multimedia", 18: "network",
+		19: "office", 20: "other", 21: "power-management", 22: "programming",
+		23: "publishing", 24: "repos", 25: "security", 26: "servers",
+		27: "system", 28: "virtualization", 29: "science", 30: "documentation",
+		31: "electronics", 32: "collections", 33: "vendor", 34: "newest",
+	}
+	if n, ok := names[g]; ok {
+		return n
+	}
+	return "other"
+}
+
+// getFiles lists files owned by an installed package via GetFiles.
+func getFiles(packageID string) ([]string, error) {
+	conn, err := connect()
+	if err != nil {
+		return nil, fmt.Errorf("packagekit dbus: %w", err)
+	}
+	defer conn.Close()
+
+	obj := conn.Object(pkBusName, pkPath)
+	var txPath dbus.ObjectPath
+	call := obj.Call(pkIface+".GetFiles", 0, []string{packageID})
+	if call.Err != nil {
+		return nil, fmt.Errorf("packagekit GetFiles: %w", call.Err)
+	}
+	if err := call.Store(&txPath); err != nil {
+		return nil, fmt.Errorf("packagekit store GetFiles: %w", err)
+	}
+
+	ch := make(chan *dbus.Signal, 100)
+	conn.Signal(ch)
+	defer conn.RemoveSignal(ch)
+	match := fmt.Sprintf("type='signal',interface='%s',path='%s'", pkTxIface, txPath)
+	conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, match)
+	defer conn.BusObject().Call("org.freedesktop.DBus.RemoveMatch", 0, match)
+
+	timeout := time.After(30 * time.Second)
+	for {
+		select {
+		case signal := <-ch:
+			switch signal.Name {
+			case pkTxIface + ".Files":
+				if len(signal.Body) >= 2 {
+					files, _ := signal.Body[1].([]string)
+					return files, nil
+				}
+			case pkTxIface + ".Finished":
+				return nil, fmt.Errorf("packagekit: no file list for %s", packageID)
+			case pkTxIface + ".Error":
+				if len(signal.Body) >= 2 {
+					details, _ := signal.Body[1].(string)
+					return nil, fmt.Errorf("packagekit: %s", details)
+				}
+			}
+		case <-timeout:
+			return nil, fmt.Errorf("packagekit GetFiles timed out")
+		}
+	}
+}
+
+func waitForTx(conn *dbus.Conn, txPath dbus.ObjectPath) error {	ch := make(chan *dbus.Signal, 100)
 	conn.Signal(ch)
 	defer conn.RemoveSignal(ch)
 

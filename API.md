@@ -142,6 +142,11 @@ clicked Install firefox"`). Shown in `History` and used for audit trails.
 
 Returns the full `Transaction` object (see schema).
 
+### `DiffTransaction(tx_id: String) → String`
+
+Returns the state diff a transaction produced (or would produce), in the
+same schema as `Preview`. Works on transactions of any status.
+
 ### `History() → String`
 
 Returns all transactions as a JSON array, newest first (`[]` when empty).
@@ -188,6 +193,12 @@ Empty query returns `[]`.
 ### `PackageInfo(name: String) → String`
 
 Single package object (same shape as search entries).
+
+### `PackageDetails(name: String) → String`
+
+Enriched metadata: repo info plus PackageKit `GetDetails`
+(`license`, `group`, `url`, `size`) and, for installed packages, the
+owned `files` list.
 
 ### `ListInstalledPackages() → String`
 
@@ -325,6 +336,18 @@ Sets NM `WirelessEnabled`.
 
 Requests a scan on the first WiFi device. Results are delivered through
 NetworkManager to desktop applets; this method only triggers the scan.
+
+---
+
+## Containers (Tier 2, wraps podman/docker)
+
+### `ListContainers() → String`
+
+```json
+[{"id":"a1b2c3d4e5f6","name":"devbox","image":"localhost/dev:latest","status":"Up 2 hours","state":"running","runtime":"podman"}]
+```
+
+Prefers `podman`, falls back to `docker`. Read-only.
 
 ---
 

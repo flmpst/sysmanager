@@ -44,7 +44,16 @@ func main() {
 	simulate := flag.Bool("simulate", false, "Enable simulation mode for all backends (for testing)")
 	logLevel := flag.String("log-level", "info", "Log level: error, warn, info, debug, trace")
 	install := flag.Bool("install", false, "Install sysmgr as a systemd service")
+	installRescue := flag.Bool("install-rescue", false, "Install a rescue boot entry (systemd-boot)")
 	flag.Parse()
+
+	if *installRescue {
+		if err := installRescueEntry(); err != nil {
+			fmt.Fprintf(os.Stderr, "sysmgr --install-rescue: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	if *install {
 		binPath, err := os.Executable()

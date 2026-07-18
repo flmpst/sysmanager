@@ -142,6 +142,7 @@ var tree = []Command{
 		Subcommands: []Command{
 			{Name: "search", Description: "Search packages in repositories", Handler: handlePackageSearch},
 			{Name: "info", Description: "Show package information", Handler: handlePackageInfo},
+			{Name: "show", Description: "Show full package details (license, size, files)", Handler: handlePackageShow},
 			{Name: "list", Description: "List installed packages", Handler: handlePackageList},
 		},
 	},

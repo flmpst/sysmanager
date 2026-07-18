@@ -40,6 +40,7 @@ private:
     QLabel *m_gpu = nullptr;
     QLabel *m_snapshots = nullptr;
     QLabel *m_lastTx = nullptr;
+    QLabel *m_health = nullptr;
 
     ServicePage *m_servicePage = nullptr;
     HistoryPage *m_historyPage = nullptr;

@@ -85,6 +85,13 @@ KCMSysManager::KCMSysManager(QWidget *parent, const QVariantList &args)
     m_lastTx->setWordWrap(true);
     stateForm->addRow(QStringLiteral("Last transaction:"), m_lastTx);
     dashLayout->addWidget(stateGroup);
+
+    auto *healthGroup = new QGroupBox(QStringLiteral("Health"));
+    auto *healthForm = new QFormLayout(healthGroup);
+    m_health = new QLabel(QStringLiteral("—"));
+    m_health->setWordWrap(true);
+    healthForm->addRow(QStringLiteral("Diagnostics:"), m_health);
+    dashLayout->addWidget(healthGroup);
     dashLayout->addStretch();
 
     m_tabs->addTab(dashWidget, QStringLiteral("Dashboard"));
@@ -188,6 +195,34 @@ void KCMSysManager::load()
         }
     } else {
         m_lastTx->setText(QStringLiteral("unavailable"));
+    }
+
+    // Health diagnostics
+    QDBusReply<QString> diagReply = m_iface->call(QStringLiteral("Diagnose"));
+    if (diagReply.isValid()) {
+        QJsonArray problems = QJsonDocument::fromJson(diagReply.value().toUtf8()).array();
+        if (problems.isEmpty()) {
+            m_health->setText(QStringLiteral("✓ all checks passed"));
+        } else {
+            QStringList items;
+            for (const auto &p : problems) {
+                QJsonObject prob = p.toObject();
+                QString sev = prob[QStringLiteral("severity")].toString();
+                QString icon = sev == QStringLiteral("error") ? QStringLiteral("✗")
+                             : sev == QStringLiteral("warning") ? QStringLiteral("!")
+                             : QStringLiteral("i");
+                QString line = QStringLiteral("%1 %2: %3")
+                    .arg(icon, prob[QStringLiteral("module_id")].toString(),
+                         prob[QStringLiteral("title")].toString());
+                QString hint = prob[QStringLiteral("fix_hint")].toString();
+                if (!hint.isEmpty())
+                    line += QStringLiteral(" (%1)").arg(hint);
+                items << line;
+            }
+            m_health->setText(items.join(QStringLiteral("\n")));
+        }
+    } else {
+        m_health->setText(QStringLiteral("unavailable"));
     }
 
     m_servicePage->refresh();
