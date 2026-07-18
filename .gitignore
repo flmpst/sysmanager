@@ -2,5 +2,6 @@
 *.so
 /sysmgr
 /sysman
+/sysman-sre
 /build/
 *.user
