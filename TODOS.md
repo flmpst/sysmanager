@@ -106,7 +106,7 @@
 
 - [x] Build an independent SRE as sysmanager's safety net: dedicated initramfs image with statically-linked mouse-capable TUI (cmd/sysman-sre, tview + gpm), mkinitcpio + dracut hooks in dist/sre/
 - [x] boot entry: systemd-boot → Normal / Rescue (rescue.target) / SRE (independent initramfs); sysmgr --install-rescue writes both
-- [x] Keep SRE minimal: static Go binary (~8MiB) + busybox + btrfs (+ optional journalctl/gpm); no desktop, no dbus, no cgo
+- [x] Keep SRE minimal: static Go binary (~8MiB) + busybox + btrfs (+ optional journalctl/gpm); no desktop, no dbus, no cgo; plus a separate recovery rootfs tier (@sre subvolume) carrying the Qt5 linuxfb GUI (sre-gui) for systems with a working framebuffer — software rendering, no GPU needed
 - [x] SRE reuses the same core components: reads journal.db read-only, restore.NewRecoveryManager on the same snapshots (root rollback allowed only here, path remap onto /mnt)
 - [x] Pair with Btrfs: auto snapshot before update (e.g., @ #100 → #101); failed transaction offers rollback to previous snapshot (openSUSE Snapper style) — auto pre-commit snapshots in daemon.Commit, keep 3 (1 on <1GiB), manual snapshots never pruned; root-fs rollback refused until SRE exists
 - [x] Fix scope creep: SRE only does fixed capabilities — (1) rollback to snapshot + read-only transaction viewer, (2) repair packages (chroot essential-set reinstall), (3) repair boot (bootctl + mkinitcpio/dracut), (4) view logs (journalctl --root / text logs), (5) busybox shell

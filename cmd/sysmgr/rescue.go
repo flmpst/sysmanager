@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -72,8 +73,79 @@ func installRescueEntry() error {
 	if err := installSREEntry(entriesDir, string(data)); err != nil {
 		fmt.Printf("note: SRE entry skipped: %v\n", err)
 	}
+	// Recovery rootfs entry (@sre btrfs subvolume, built by tools/mksre-rootfs)
+	if err := installRootfsEntry(entriesDir, string(data)); err != nil {
+		fmt.Printf("note: rootfs entry skipped: %v\n", err)
+	}
 	fmt.Println("select the SysManager entry at the boot menu when needed")
 	return nil
+}
+
+// installRootfsEntry writes a boot entry that boots the @sre recovery
+// subvolume (Qt GUI + TUI, full userland). Skipped when no btrfs subvolume
+// named @sre exists on the root device.
+func installRootfsEntry(entriesDir, srcData string) error {
+	const subvol = "@sre"
+	if !subvolExists(subvol) {
+		return fmt.Errorf("btrfs subvolume %s not found (build it with tools/mksre-rootfs)", subvol)
+	}
+
+	var out []string
+	hasRootflags := false
+	for _, line := range strings.Split(srcData, "\n") {
+		switch {
+		case strings.HasPrefix(line, "title"):
+			out = append(out, "title    SysManager Recovery (rootfs GUI)")
+		case strings.HasPrefix(line, "options"):
+			fields := strings.Fields(line)
+			var kept []string
+			for _, f := range fields {
+				if strings.HasPrefix(f, "rootflags=") {
+					rf := strings.TrimPrefix(f, "rootflags=")
+					var parts []string
+					for _, p := range strings.Split(rf, ",") {
+						if !strings.HasPrefix(p, "subvol=") {
+							parts = append(parts, p)
+						}
+					}
+					parts = append(parts, "subvol="+subvol)
+					f = "rootflags=" + strings.Join(parts, ",")
+					hasRootflags = true
+				}
+				kept = append(kept, f)
+			}
+			if !hasRootflags {
+				kept = append(kept, "rootflags=subvol="+subvol)
+			}
+			out = append(out, strings.Join(kept, " "))
+		default:
+			out = append(out, line)
+		}
+	}
+	dst := filepath.Join(entriesDir, "sysmanager-recovery-rootfs.conf")
+	content := strings.Join(out, "\n")
+	if !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+	if err := os.WriteFile(dst, []byte(content), 0644); err != nil {
+		return fmt.Errorf("write %s: %w", dst, err)
+	}
+	fmt.Printf("recovery rootfs entry installed: %s\n", dst)
+	return nil
+}
+
+// subvolExists checks for a btrfs subvolume by listing the toplevel.
+func subvolExists(name string) bool {
+	out, err := exec.Command("btrfs", "subvolume", "list", "/").CombinedOutput()
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		if strings.HasSuffix(line, " "+name) || strings.HasSuffix(line, "/"+name) {
+			return true
+		}
+	}
+	return false
 }
 
 // installSREEntry writes a boot entry pointing at the dedicated SRE

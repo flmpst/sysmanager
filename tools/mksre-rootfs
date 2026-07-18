@@ -1,0 +1,178 @@
+#!/bin/bash
+# mksre-rootfs — build the SysManager Recovery rootfs (@sre btrfs subvolume).
+#
+# The recovery rootfs is a small, self-contained userland that boots via
+# rootflags=subvol=@sre when the main system is too broken for rescue.target.
+# It contains: sre-gui (Qt5 linuxfb, software rendering — works on basic
+# display drivers), the sysman-sre TUI as fallback, busybox, btrfs,
+# journalctl (optional), and fonts. No GPU required.
+#
+# Usage:
+#   mksre-rootfs                 # build into @sre (btrfs required)
+#   mksre-rootfs --dest DIR      # build into a plain directory (testing)
+#   mksre-rootfs --keep-tmp      # don't unmount the toplevel mount
+
+set -u
+
+DEST=""
+SUBVOL="@sre"
+KEEP_TMP=0
+SRE_GUI="${SRE_GUI:-/usr/lib/sysmanager/sre-gui}"
+SRE_TUI="${SRE_TUI:-/usr/lib/sysmanager/sysman-sre}"
+
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --dest) DEST="$2"; shift 2 ;;
+        --subvol) SUBVOL="$2"; shift 2 ;;
+        --keep-tmp) KEEP_TMP=1; shift ;;
+        *) echo "unknown option: $1" >&2; exit 2 ;;
+    esac
+done
+
+log()  { echo ":: $*"; }
+warn() { echo "!! warning: $*" >&2; }
+die()  { echo "!! error: $*" >&2; exit 1; }
+
+[ -f "$SRE_GUI" ] || die "sre-gui not found at $SRE_GUI (build sre-gui first)"
+[ -f "$SRE_TUI" ] || die "sysman-sre not found at $SRE_TUI (CGO_ENABLED=0 go build ./cmd/sysman-sre)"
+
+# --- resolve target directory ----------------------------------------------
+TMPMNT=""
+if [ -z "$DEST" ]; then
+    ROOTDEV=$(findmnt -n -o SOURCE /)
+    ROOTFS=$(findmnt -n -o FSTYPE /)
+    [ "$ROOTFS" = "btrfs" ] || die "/ is not btrfs ($ROOTFS); use --dest for a plain directory"
+    TMPMNT=$(mktemp -d /tmp/sre-top.XXXXXX)
+    log "mounting btrfs toplevel of $ROOTDEV at $TMPMNT"
+    mount -o subvolid=5 "$ROOTDEV" "$TMPMNT" || die "cannot mount btrfs toplevel"
+    if [ -d "$TMPMNT/$SUBVOL" ]; then
+        log "removing old $SUBVOL"
+        btrfs subvolume delete "$TMPMNT/$SUBVOL" >/dev/null || die "cannot delete old $SUBVOL"
+    fi
+    btrfs subvolume create "$TMPMNT/$SUBVOL" >/dev/null || die "cannot create $SUBVOL"
+    DEST="$TMPMNT/$SUBVOL"
+    log "created subvolume $SUBVOL"
+fi
+
+cleanup() {
+    [ -n "$TMPMNT" ] && [ "$KEEP_TMP" = 0 ] && { umount "$TMPMNT" 2>/dev/null; rmdir "$TMPMNT" 2>/dev/null; }
+}
+trap cleanup EXIT
+
+# --- helpers ----------------------------------------------------------------
+add_bin() {
+    # $1 = source binary, $2 = path inside rootfs (shared libs auto-resolved)
+    local bin="$1" dst="$2"
+    [ -f "$bin" ] || { warn "not found: $bin"; return 1; }
+    install -Dm755 "$bin" "$DEST$dst"
+    local interp
+    interp=$(readelf -l "$bin" 2>/dev/null | sed -n 's/.*interpreter: \(.*\)\]/\1/p')
+    [ -n "$interp" ] && [ -f "$interp" ] && install -Dm755 "$interp" "$DEST$interp"
+    ldd "$bin" 2>/dev/null | awk '
+        /=>/ { for (i=1;i<=NF;i++) if ($i ~ /^\//) print $i }
+        /^\s*\// { print $1 }
+    ' | sort -u | while read -r lib; do
+        [ -f "$lib" ] || continue
+        mkdir -p "$DEST$(dirname "$lib")"
+        cp -L "$lib" "$DEST$(dirname "$lib")/" 2>/dev/null || warn "copy failed: $lib"
+    done
+}
+
+add_lib() {
+    # $1 = library/plugin file (copied preserving path, with deps)
+    local f="$1"
+    [ -f "$f" ] || return 1
+    mkdir -p "$DEST$(dirname "$f")"
+    cp -L "$f" "$DEST$(dirname "$f")/"
+    ldd "$f" 2>/dev/null | awk '
+        /=>/ { for (i=1;i<=NF;i++) if ($i ~ /^\//) print $i }
+        /^\s*\// { print $1 }
+    ' | sort -u | while read -r lib; do
+        [ -f "$lib" ] || continue
+        mkdir -p "$DEST$(dirname "$lib")"
+        cp -L "$lib" "$DEST$(dirname "$lib")/" 2>/dev/null
+    done
+}
+
+# --- payload ------------------------------------------------------------------
+log "installing binaries"
+mkdir -p "$DEST"/{bin,sbin,dev,proc,sys,tmp,mnt,usr/bin}
+add_bin "$SRE_GUI" /usr/bin/sre-gui
+add_bin "$SRE_TUI" /usr/bin/sysman-sre
+
+for opt in busybox btrfs journalctl gpm blkid; do
+    if command -v "$opt" >/dev/null 2>&1; then
+        p=$(command -v "$opt")
+        add_bin "$p" "/usr/bin/$opt"
+    fi
+done
+# busybox applets
+if [ -f "$DEST/usr/bin/busybox" ]; then
+    mkdir -p "$DEST/bin"
+    ln -sf ../usr/bin/busybox "$DEST/bin/busybox"
+    for app in sh mount umount cat tail chroot sync reboot ls find mv mkdir; do
+        ln -sf busybox "$DEST/bin/$app"
+    done
+fi
+
+# --- Qt5 runtime (linuxfb + evdev + sqlite) ------------------------------------
+QTPLUGINS=$(qmake -query QT_INSTALL_PLUGINS 2>/dev/null || echo /usr/lib/x86_64-linux-gnu/qt5/plugins)
+log "installing Qt5 plugins from $QTPLUGINS"
+for plug in \
+    platforms/libqlinuxfb.so \
+    platforms/libqminimal.so \
+    generic/libqevdevkeyboardplugin.so \
+    generic/libqevdevmouseplugin.so \
+    generic/libqevdevtouchplugin.so \
+    sqldrivers/libqsqlite.so \
+; do
+    add_lib "$QTPLUGINS/$plug" || warn "plugin missing: $plug"
+done
+
+# --- fonts ---------------------------------------------------------------------
+FONTDIR="$DEST/usr/share/fonts/truetype"
+mkdir -p "$FONTDIR"
+fcopied=0
+for f in \
+    /usr/share/fonts/truetype/dejavu/DejaVuSans.ttf \
+    /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf \
+    /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf \
+; do
+    if [ -f "$f" ]; then
+        mkdir -p "$FONTDIR/$(basename "$(dirname "$f")")"
+        cp "$f" "$FONTDIR/$(basename "$(dirname "$f")")/"
+        fcopied=$((fcopied+1))
+    fi
+done
+[ "$fcopied" -gt 0 ] && log "fonts: $fcopied files" || warn "no DejaVu fonts found; GUI text may fail"
+
+# --- /sbin/init ------------------------------------------------------------------
+cat > "$DEST/sbin/init" <<'INITEOF'
+#!/bin/busybox sh
+# SysManager Recovery rootfs init (English only: kernel console has no CJK font)
+mount -t devtmpfs devtmpfs /dev 2>/dev/null
+mount -t proc proc /proc 2>/dev/null
+mount -t sysfs sysfs /sys 2>/dev/null
+mount -t tmpfs tmpfs /tmp 2>/dev/null
+
+export HOME=/ TERM=linux
+export QT_QPA_PLATFORM=linuxfb
+export QT_QPA_GENERIC_PLUGINS=evdevkeyboard:evdevmouse
+export QT_QPA_FONTDIR=/usr/share/fonts/truetype
+
+echo ":: SysManager Recovery (rootfs)"
+if [ -e /dev/fb0 ]; then
+    /usr/bin/sre-gui -platform linuxfb
+    echo "!! GUI exited, falling back to TUI"
+else
+    echo "!! no /dev/fb0, falling back to TUI"
+fi
+/usr/bin/sysman-sre || exec /bin/busybox sh
+INITEOF
+chmod 755 "$DEST/sbin/init"
+
+size=$(du -sh "$DEST" | cut -f1)
+log "recovery rootfs ready: $DEST ($size)"
+if [ -n "$TMPMNT" ]; then
+    log "boot it with: rootflags=subvol=$SUBVOL (sysmgr --install-rescue adds the entry)"
+fi

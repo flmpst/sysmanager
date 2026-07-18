@@ -1,14 +1,49 @@
 # SysManager Recovery Environment (SRE)
 
-The SRE is an **independent initramfs** that boots into a mouse-capable TUI
-when the main system is too broken to reach `rescue.target` (broken desktop,
-GPU driver blackscreen, bad boot config, failed update).
+The SRE comes in **three tiers**, tried in this order of severity:
 
-Design: it is a *natural product of the transaction model* — it reuses the
-same journal (`journal.db`), the same btrfs snapshots, and the same package
-manager, without sharing the main system's userspace.
+| Tier | When | What boots | Contents |
+|------|------|-----------|----------|
+| rescue.target | desktop/driver/config broken, base system OK | normal initramfs, `systemd.unit=rescue.target` | main system itself |
+| **Recovery rootfs** | main userland broken (bad update, initramfs fine) | `@sre` btrfs subvolume | **sre-gui (Qt5, mouse)**, sysman-sre TUI, busybox, btrfs, journalctl, fonts |
+| SRE initramfs | even the root device won't mount cleanly | dedicated `initramfs-sre.img` | static sysman-sre TUI + busybox + btrfs |
 
-## What it does (fixed scope)
+## Recovery rootfs (GUI)
+
+The recovery rootfs is a small self-contained userland in a btrfs subvolume
+named `@sre`. The GUI uses **Qt5 linuxfb with software rendering** — it works
+on basic display drivers (efifb/simpledrm, no GPU), with evdev
+mouse/keyboard input. The static TUI is the automatic fallback when no
+framebuffer exists.
+
+Build and install:
+
+```bash
+# 1. build the GUI (Qt5) and the static TUI
+cmake -B build && cmake --build build --target sre-gui
+CGO_ENABLED=0 go build -ldflags='-s -w' -o sysman-sre ./cmd/sysman-sre
+sudo install -Dm755 build/sre-gui/sre-gui /usr/lib/sysmanager/sre-gui
+sudo install -Dm755 sysman-sre /usr/lib/sysmanager/sysman-sre
+
+# 2. build the @sre subvolume (mounts the btrfs toplevel temporarily)
+sudo tools/mksre-rootfs
+# → ~100 MiB at @sre (Qt5 + ICU dominate; busybox/btrfs/journalctl/DejaVu)
+
+# 3. boot entries (all three tiers)
+sudo sysmgr --install-rescue
+```
+
+GUI capabilities mirror the TUI's fixed scope: partition select & mount,
+snapshot rollback (btrfs, with .old safety), read-only transaction viewer
+(SQLite journal via QSQLITE), boot repair, essential-package repair,
+previous-boot logs, reboot. A console shell is one TUI fallback away.
+
+Size note: the rootfs lives on disk, not in RAM, so ~100 MiB is acceptable;
+the initramfs TUI stays the minimal last resort.
+
+## SRE initramfs (TUI, minimal)
+
+## What it does (fixed scope, all tiers)
 
 1. **Roll back to a snapshot** — btrfs snapshot restore of the system root
    (this is the only place where rolling back `/` is allowed).
