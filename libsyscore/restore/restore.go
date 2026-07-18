@@ -80,26 +80,34 @@ func (m *Manager) create(subvol, description string, auto bool) (*Snapshot, erro
 	now := time.Now()
 	id := fmt.Sprintf("snap-%d", now.UnixNano())
 
-	snapDir := filepath.Join(m.snapshotsDir, id)
+	// actual filesystem paths (rootPrefix applied for SRE mounts)
+	opSubvol := m.rootPrefix + subvol
+	snapDirOp := filepath.Join(m.snapshotsDir, id)
+
+	// canonical paths recorded in metadata (no prefix)
+	snapDirCanonical := snapDirOp
+	if m.rootPrefix != "" && strings.HasPrefix(snapDirOp, m.rootPrefix+"/") {
+		snapDirCanonical = snapDirOp[len(m.rootPrefix):]
+	}
 
 	snap := &Snapshot{
 		ID:          id,
 		Description: description,
 		Subvol:      subvol,
-		SnapshotDir: snapDir,
+		SnapshotDir: snapDirCanonical,
 		CreatedAt:   now,
 		ReadOnly:    true,
 		Auto:        auto,
 	}
 
 	if m.simulate || runtime.GOOS != "linux" {
-		fmt.Printf("[restore backend] simulation: btrfs subvolume snapshot -r %s %s\n", subvol, snapDir)
+		fmt.Printf("[restore backend] simulation: btrfs subvolume snapshot -r %s %s\n", opSubvol, snapDirOp)
 	} else {
 		if err := os.MkdirAll(m.snapshotsDir, 0750); err != nil {
 			return nil, fmt.Errorf("restore: create snapshots dir: %w", err)
 		}
 
-		cmd := exec.Command("btrfs", "subvolume", "snapshot", "-r", subvol, snapDir)
+		cmd := exec.Command("btrfs", "subvolume", "snapshot", "-r", opSubvol, snapDirOp)
 		out, err := cmd.CombinedOutput()
 		if err != nil {
 			return nil, fmt.Errorf("restore: btrfs snapshot: %s: %w", strings.TrimSpace(string(out)), err)

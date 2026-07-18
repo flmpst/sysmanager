@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"codeberg.org/flmp/sysmanager/internal/backend/boot"
 	"codeberg.org/flmp/sysmanager/internal/backend/container"
 	"codeberg.org/flmp/sysmanager/internal/backend/packagekit"
 	"codeberg.org/flmp/sysmanager/libsyscore/extension"
@@ -549,7 +550,50 @@ func (d *Daemon) diagnoseAll() []extension.Problem {
 			})
 		}
 	}
+	problems = append(problems, diagnoseSMART()...)
 	return problems
+}
+
+// diagnoseSMART checks disk health via smartctl when available.
+func diagnoseSMART() []extension.Problem {
+	if _, err := exec.LookPath("smartctl"); err != nil {
+		return nil
+	}
+	var problems []extension.Problem
+	out, err := exec.Command("smartctl", "--scan").Output()
+	if err != nil {
+		return nil
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		dev := fields[0]
+		h, err := exec.Command("smartctl", "-H", dev).CombinedOutput()
+		if err != nil {
+			// exit status bit 2 = SMART error reported
+			problems = append(problems, extension.Problem{
+				ModuleID: "storage", Severity: "error",
+				Title:   fmt.Sprintf("SMART health failure on %s", dev),
+				Detail:  smartSummary(string(h)),
+				FixHint: "back up data and replace the drive (smartctl -a " + dev + ")",
+			})
+		}
+	}
+	return problems
+}
+
+func smartSummary(out string) string {
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, "overall-health") {
+			parts := strings.SplitN(line, ":", 2)
+			if len(parts) == 2 {
+				return strings.TrimSpace(parts[1])
+			}
+		}
+	}
+	return ""
 }
 
 func (d *Daemon) CreateDiagnosticBundle(sender dbus.Sender) (string, *dbus.Error) {
@@ -770,6 +814,50 @@ func (d *Daemon) PackageDetails(sender dbus.Sender, name string) (string, *dbus.
 		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
 	}
 	return string(b), nil
+}
+
+func (d *Daemon) PurgeHistory(sender dbus.Sender, olderThanDays int32) (int64, *dbus.Error) {
+	if err := d.checkAuth(sender, "PurgeHistory", ""); err != nil {
+		return 0, err
+	}
+	if olderThanDays < 1 {
+		return 0, dbus.MakeFailedError(fmt.Errorf("purge: days must be >= 1"))
+	}
+	n, err := d.manager.PurgeBefore(time.Duration(olderThanDays) * 24 * time.Hour)
+	if err != nil {
+		return 0, dbus.MakeFailedError(fmt.Errorf("purge: %w", err))
+	}
+	log.Info("history purged", "deleted", n, "older_than_days", olderThanDays)
+	return n, nil
+}
+
+func (d *Daemon) BootList(sender dbus.Sender) (string, *dbus.Error) {
+	if err := d.checkAuth(sender, "BootList", ""); err != nil {
+		return "", err
+	}
+	entries, err := d.bootClient.List()
+	if err != nil {
+		return "", dbus.MakeFailedError(err)
+	}
+	if entries == nil {
+		entries = []boot.Entry{}
+	}
+	b, jErr := json.MarshalIndent(entries, "", "  ")
+	if jErr != nil {
+		return "", dbus.MakeFailedError(fmt.Errorf("json: %w", jErr))
+	}
+	return string(b), nil
+}
+
+func (d *Daemon) BootSetDefault(sender dbus.Sender, id string, once bool) *dbus.Error {
+	if err := d.checkAuth(sender, "BootSetDefault", id); err != nil {
+		return err
+	}
+	if err := d.bootClient.SetDefault(id, once); err != nil {
+		return dbus.MakeFailedError(err)
+	}
+	log.Info("boot default changed", "id", id, "once", once)
+	return nil
 }
 
 var launchModules = map[string]string{

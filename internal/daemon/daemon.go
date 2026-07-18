@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"codeberg.org/flmp/sysmanager/internal/backend/boot"
 	"codeberg.org/flmp/sysmanager/internal/backend/config"
 	"codeberg.org/flmp/sysmanager/internal/backend/container"
 	"codeberg.org/flmp/sysmanager/internal/backend/fmpm"
@@ -49,6 +50,7 @@ type Daemon struct {
 	hwBackend  *hardware.LinuxBackend
 	netClient  *network.Client
 	ctClient   *container.Client
+	bootClient *boot.Client
 	modules    []extension.Module
 }
 
@@ -110,6 +112,7 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 	hwBackend := hardware.New()
 	netClient := network.New()
 	ctClient := container.New()
+	bootClient := boot.New()
 
 	fmpmB, _ := backends["fmpm"].(*fmpm.Backend)
 	pkB, _ := backends["package"].(*packagekit.Backend)
@@ -132,6 +135,7 @@ func NewWithOptions(mode BusMode, simulate bool) (*Daemon, error) {
 		hwBackend:  hwBackend,
 		netClient:  netClient,
 		ctClient:   ctClient,
+		bootClient: bootClient,
 		modules:    extension.GetAll(),
 	}, nil
 }

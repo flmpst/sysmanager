@@ -3,6 +3,7 @@ package transaction
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"codeberg.org/flmp/sysmanager/libsyscore/state"
@@ -41,20 +42,27 @@ const (
 )
 
 type Transaction struct {
-	ID          string             `json:"id"`
-	Actions     []Action           `json:"actions"`
-	StateBefore *state.SystemState `json:"state_before"`
-	StateAfter  *state.SystemState `json:"state_after"`
-	Status      TxStatus           `json:"status"`
-	Reason      string             `json:"reason,omitempty"`
-	CreatedAt   time.Time          `json:"created_at"`
-	CommittedAt *time.Time         `json:"committed_at,omitempty"`
+	ID           string             `json:"id"`
+	Actions      []Action           `json:"actions"`
+	StateBefore  *state.SystemState `json:"state_before"`
+	StateAfter   *state.SystemState `json:"state_after"`
+	Status       TxStatus           `json:"status"`
+	Reason       string             `json:"reason,omitempty"`
+	StateVersion uint64             `json:"state_version"`
+	CreatedAt    time.Time          `json:"created_at"`
+	CommittedAt  *time.Time         `json:"committed_at,omitempty"`
 }
+
+// ErrStateChanged is returned by Commit when the system state was modified
+// by another commit after this transaction was created. The caller should
+// discard the transaction, re-preview, and create a fresh one.
+var ErrStateChanged = errors.New("state changed since transaction was created")
 
 type Manager struct {
 	backends []Backend
 	journal  *Journal
 	txIndex  uint64
+	mu       sync.Mutex // serializes Commit and Rollback (state mutations)
 }
 
 func NewManager(j *Journal) *Manager {
@@ -77,12 +85,17 @@ func (m *Manager) Begin() (*Transaction, error) {
 	if last != nil && last.StateAfter != nil {
 		current = last.StateAfter
 	}
+	version, err := m.journal.StateVersion()
+	if err != nil {
+		return nil, fmt.Errorf("state version: %w", err)
+	}
 
 	tx := &Transaction{
-		ID:          id,
-		Status:      StatusPending,
-		StateBefore: current,
-		CreatedAt:   time.Now(),
+		ID:           id,
+		Status:       StatusPending,
+		StateBefore:  current,
+		StateVersion: version,
+		CreatedAt:    time.Now(),
 	}
 	if err := m.journal.Save(tx); err != nil {
 		return nil, fmt.Errorf("journal save: %w", err)
@@ -125,12 +138,30 @@ func (m *Manager) Preview(tx *Transaction) (*state.Diff, error) {
 	return tx.StateBefore.Diff(current), nil
 }
 
+// Commit applies all actions. Commits are serialized via a global lock;
+// optimistic concurrency: if the system state version changed since the
+// transaction was created, Commit fails with ErrStateChanged so the caller
+// can re-preview against the new state.
 func (m *Manager) Commit(tx *Transaction) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if tx.Status != StatusPending {
 		return errors.New("transaction is not pending")
 	}
 
-	current := tx.StateBefore
+	current, err := m.journal.StateVersion()
+	if err != nil {
+		return fmt.Errorf("state version: %w", err)
+	}
+	if current != tx.StateVersion {
+		tx.Status = StatusFailed
+		m.journal.Save(tx)
+		return fmt.Errorf("%w (version %d -> %d): discard this transaction, re-preview, and create a new one",
+			ErrStateChanged, tx.StateVersion, current)
+	}
+
+	currentState := tx.StateBefore
 	for _, act := range tx.Actions {
 		h, err := newHandler(m.backends, act)
 		if err != nil {
@@ -138,24 +169,30 @@ func (m *Manager) Commit(tx *Transaction) error {
 			m.journal.Save(tx)
 			return fmt.Errorf("commit failed: %w", err)
 		}
-		next, err := h.Apply(current)
+		next, err := h.Apply(currentState)
 		if err != nil {
 			tx.Status = StatusFailed
 			m.journal.Save(tx)
 			return fmt.Errorf("%s apply failed: %w", h.Type(), err)
 		}
-		current = next
+		currentState = next
 	}
 
 	now := time.Now()
-	current.CapturedAt = now
-	tx.StateAfter = current
+	currentState.CapturedAt = now
+	tx.StateAfter = currentState
 	tx.Status = StatusCommitted
 	tx.CommittedAt = &now
+	if _, err := m.journal.bumpStateVersion(); err != nil {
+		return fmt.Errorf("bump state version: %w", err)
+	}
 	return m.journal.Save(tx)
 }
 
 func (m *Manager) Rollback(tx *Transaction) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if tx.Status != StatusCommitted {
 		return errors.New("transaction is not committed")
 	}
@@ -190,6 +227,9 @@ func (m *Manager) Rollback(tx *Transaction) error {
 
 	tx.StateAfter = current
 	tx.Status = StatusRolledBack
+	if _, err := m.journal.bumpStateVersion(); err != nil {
+		return fmt.Errorf("bump state version: %w", err)
+	}
 	return m.journal.Save(tx)
 }
 
@@ -227,4 +267,10 @@ func (m *Manager) Get(id string) (*Transaction, error) {
 
 func (m *Manager) History() ([]*Transaction, error) {
 	return m.journal.List()
+}
+
+// PurgeBefore removes history older than the given age, keeping failed
+// transactions. Returns the number of transactions deleted.
+func (m *Manager) PurgeBefore(olderThan time.Duration) (int64, error) {
+	return m.journal.PurgeBefore(time.Now().Add(-olderThan))
 }

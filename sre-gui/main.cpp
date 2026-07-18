@@ -145,6 +145,9 @@ private slots:
         m_stack->addWidget(list);
         m_stack->setCurrentWidget(list);
         setButtons({});
+        QString summary = lastChangeSummary();
+        if (!summary.isEmpty())
+            setStatus(summary + " — 'Roll back to a snapshot' restores the state before it");
         connect(list, &QListWidget::itemActivated, this, [this](QListWidgetItem *item) {
             dispatch(item->data(Qt::UserRole).toString());
         });
@@ -160,6 +163,41 @@ private slots:
         else if (id == "pkgs") repairPackages();
         else if (id == "logs") showLogs();
         else if (id == "reboot") confirmReboot();
+    }
+
+    // "Why am I here": summarize the most recent transaction so the user
+    // immediately sees the likely culprit (e.g. a broken update).
+    QString lastChangeSummary() {
+        QString dbPath = m_root + "/var/lib/sysmanager/journal.db";
+        QSqlDatabase db = QSqlDatabase::addDatabase("QSQLITE", "sre-summary");
+        db.setDatabaseName(dbPath);
+        QString out;
+        if (db.open()) {
+            QSqlQuery q(db);
+            q.exec("SELECT id, status, reason, actions, created_at FROM transactions ORDER BY created_at DESC LIMIT 1");
+            if (q.next()) {
+                out = "last change: " + q.value(1).toString() + " at "
+                    + q.value(4).toString().left(19).replace('T', ' ');
+                QString reason = q.value(2).toString();
+                if (!reason.isEmpty()) out += " (" + reason + ")";
+                QJsonArray acts = QJsonDocument::fromJson(q.value(3).toString().toUtf8()).array();
+                int installs = 0, removals = 0, others = 0;
+                for (const auto &a : acts) {
+                    QString t = a.toObject()["type"].toString();
+                    if (t == "install") installs++;
+                    else if (t == "remove") removals++;
+                    else others++;
+                }
+                QStringList parts;
+                if (installs) parts << QString("%1 installed").arg(installs);
+                if (removals) parts << QString("%1 removed").arg(removals);
+                if (others) parts << QString("%1 other changes").arg(others);
+                if (!parts.isEmpty()) out += " — " + parts.join(", ");
+            }
+            db.close();
+        }
+        QSqlDatabase::removeDatabase("sre-summary");
+        return out;
     }
 
     void showSnapshots() {

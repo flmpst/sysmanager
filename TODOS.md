@@ -212,7 +212,7 @@
 ## Next Actions (priority order)
 
 - [x] **SRE (System Recovery Environment)** — independent initramfs + static mouse-capable TUI (cmd/sysman-sre); root-fs rollback unlocked via NewRecoveryManager + SetRootPrefix; mkinitcpio/dracut hooks + docs/sre.md; boot entries via --install-rescue
-- [ ] **WSL/Linux integration test** — run sysmgr daemon on real DBus session bus, walk through begin→add→preview→commit→rollback→history with sysman CLI, verify service backend calls systemctl on real units
+- [x] **WSL/Linux integration test** — tools/e2e.sh: 25 checks over a real session bus (tx lifecycle, service lifecycle, state version, read-only commands), all passing
 
 ### Completed (kept for reference)
 

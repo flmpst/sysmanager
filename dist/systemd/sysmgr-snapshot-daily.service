@@ -1,0 +1,9 @@
+[Unit]
+Description=SysManager daily snapshot
+Documentation=https://codeberg.org/flmp/sysmanager
+Requires=dbus.service
+After=dbus.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sysman snapshot create "scheduled (daily)" --reason "scheduled daily snapshot"

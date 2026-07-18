@@ -1,142 +1,161 @@
 # sysman CLI — Command Specification
 
-## Design
+`sysman` is the command-line client for the SysManager daemon
+(`org.flmp.SysManager`). Every system modification goes through a
+transaction: `Begin → AddAction → Preview → confirm → Commit`.
 
-`sysman` is a layered CLI:
+- High-level commands hide the transaction model
+- `transaction` subcommands expose the plumbing for debugging
+- Global flag: `--reason "text"` attaches an audit reason to the transaction
+- Global flag (config commands): `--force` / `-f` overwrites external changes
+- Simulation env: `SYSMGR_SIMULATE_SERVICE/CONFIG/FMPM/PACKAGEKIT/NETWORK=1`
+- Rollback boundary: root-filesystem snapshot rollback belongs to the SRE
 
-- **High-level commands** hide the transaction model from the user
-- **`transaction` subcommands** expose the low-level plumbing for debugging
+## Packages
 
-Every system modification goes through: `Begin → AddAction → Preview → Commit`.
+### `sysman install <name>... [--no-suggest]`
 
-## Commands (MVP)
+Install packages in one transaction. Suggests corrections for typos
+("did you mean"). Already-installed packages are no-ops (idempotent).
 
-### `sysman install <package>`
+### `sysman remove <name>... [--purge] [--no-suggest]`
 
-Install a package.
+Remove packages. `--purge` also deletes `/etc/<name>.conf` and
+`/etc/default/<name>` (transactional, backed up, rollback-able).
+Removing an absent package is a no-op.
 
-- Backend: `fmpm` (real) / simulated (`SYSMGR_SIMULATE_FMPM=1`)
-- Transaction: begin → add (install) → preview → confirm → commit
-- State: adds package to `SystemState.Packages`
+### `sysman update [--security-only]`
 
-### `sysman remove <package>`
+Apply pending updates from PackageKit `GetUpdates`, grouped as
+security/kernel/normal. One transaction; the automatic pre-commit
+snapshot covers rollback. `--security-only` applies just the security set.
 
-Remove a package.
+### `sysman package search <query>` / `info <name>` / `show <name>` / `list`
 
-- Backend: `fmpm`
-- Transaction: begin → add (remove) → preview → confirm → commit
-- State: removes package from `SystemState.Packages`
+- `search` — repository search
+- `info` — basic metadata
+- `show` — full details: license, group, url, size, owned files (PackageKit)
+- `list` — installed packages from the last committed state
 
-### `sysman enable <service>`
+### `sysman profile list` / `show <name>` / `enable <name> [--with a,b]`
 
-Enable a systemd service.
+Software collections: `developer`, `gaming` builtins plus
+`/usr/share/sysmanager/profiles/*.yaml`. `enable` installs the bundle in
+one transaction; `--with` adds optional components.
 
-- Backend: `service` (real: `systemctl enable`) / simulated (`SYSMGR_SIMULATE_SERVICE=1`)
-- Transaction: begin → add (enable) → preview → confirm → commit
-- State: sets `ServiceState.Enabled = true`
+### `sysman channel list` / `switch <name>`
 
-### `sysman disable <service>`
+Repository channels (stable/testing/nightly). `switch` removes other
+channels' repos, adds the target's, syncs. (Not yet rollbackable.)
 
-Disable a systemd service.
+### `sysman migrate export <file> [--with-configs]` / `import <file>`
 
-- Backend: `service` (real: `systemctl disable`) / simulated
-- Transaction: begin → add (disable) → preview → confirm → commit
-- State: sets `ServiceState.Enabled = false`
+Export installed packages (+ modified config contents, 0600) to JSON;
+import installs everything and restores configs in one transaction.
 
-### `sysman config file replace <path> <content>`
+## Services
 
-Replace an entire configuration file with new content (atomic write).
+### `sysman service list` / `status <name>`
 
-- Backend: `config` (real: atomic write + backup) / simulated (`SYSMGR_SIMULATE_CONFIG=1`)
-- Guarantees: write is atomic (temp → fsync → rename); never produces half-written files
-- Transaction: begin → add (modify_config) → preview → confirm → commit
-- State: adds/updates `SystemState.Configs[path]`
-- Note: this is a **low-level file operation** — prefer higher-level config commands when available
+List/show systemd units (merged with committed state).
 
-### `sysman snapshot create`
+### `sysman service enable|disable|start|stop|mask|unmask <name>`
 
-Create a Btrfs snapshot. (stub — library exists but not wired to DBus)
+State-changing operations via transactions; repeated operations are
+no-ops. Top-level `enable`/`disable` are aliases.
 
-### `sysman snapshot list`
+### `sysman service create <name>`
 
-List snapshots. (stub)
+Create a unit file interactively (editor or prompts) and commit it.
 
-### `sysman snapshot restore <id>`
+## Configuration
 
-Rollback to a snapshot. (stub)
+### `sysman config get <path>`
 
-### `sysman history`
+Print file content (read as root via the daemon).
 
-Show all committed transactions as JSON.
+### `sysman config set hostname|timezone|locale|keymap|ntp <value>`
 
-- DBus: `History()`
-- Data: transactions from SQLite journal, newest first
+Semantic config with validation (hostname RFC 1123, timezone Area/City,
+locale/keymap whitelists, ntp true/false). Backed up and rollback-able.
 
-### `sysman transaction begin`
+### `sysman config set file <path> <content>` / `file replace|append|remove-line <path> <content> [--force]`
 
-Start a new transaction. Returns a transaction ID.
+Low-level file operations (atomic write, backup). The CLI first records
+the current content's checksum; if the file was modified externally
+(vim), commit fails with a conflict and offers
+**overwrite / edit ($EDITOR) / cancel**. `--force` overwrites directly.
 
-- DBus: `BeginTransaction()`
-- State: inherits `StateBefore` from last committed transaction's `StateAfter`
+### `sysman config add|remove dns <ip>` / `add|remove hosts <ip> [hostname]`
 
-### `sysman transaction add <tx> <type> <target> [params_json]`
+`/etc/resolv.conf` and `/etc/hosts` entries with exact-line matching
+(no duplicates, no substring mistakes).
 
-Add an action to a pending transaction.
+## Snapshots (btrfs)
 
-- DBus: `AddActionWithParams(tx, type, target, params)`
-- Types: `install`, `remove`, `enable`, `disable`, `modify_config`
+### `sysman snapshot create <description>` / `list` / `info <id>` / `rollback <id>` / `delete <id>`
 
-### `sysman transaction preview <tx>`
+Automatic snapshots are created before every commit (disable with
+`SYSMGR_AUTO_SNAPSHOT=0`); retention keeps the newest 3 (1 on tiny
+filesystems). Manual snapshots are never auto-pruned.
 
-Preview what a transaction would change. Returns JSON diff.
+Rolling back `/` is refused in normal mode — use the recovery
+environment (SRE).
 
-- DBus: `Preview(tx)`
-- Output: `Diff` with added/removed/changed entries
+## Transactions
 
-### `sysman transaction commit <tx>`
+### `sysman transaction begin|add|preview|commit|rollback|show|diff|history|purge`
 
-Commit (execute) a pending transaction.
+- `begin` → prints tx id
+- `add <tx> <type> <target> [params_json]`
+- `preview <tx>` — diff of pending changes
+- `commit <tx>` — commits are serialized globally; if the system state
+  changed since `begin` (optimistic concurrency), commit fails with
+  *state changed* and the CLI re-previews automatically once
+- `rollback <tx>` — revert a committed transaction (top-level
+  `sysman rollback <tx>` alias)
+- `show <tx>` — full transaction JSON
+- `diff <tx>` — file-level unified diff of any transaction
+- `history [--json]` — all transactions, with reasons (alias:
+  top-level `sysman history`)
+- `purge <days>` — delete history older than N days (failed kept)
 
-- DBus: `Commit(tx)`
-- Side effects: calls backend.Apply() for each action
+## System
 
-### `sysman transaction rollback <tx>`
+### `sysman system status` / `overview` / `doctor` / `repair` / `report` / `boot-time` / `digest`
 
-Rollback a committed transaction.
+- `status` — hardware summary
+- `overview` — dashboard (incl. services/snapshots counts)
+- `doctor` — module diagnostics with severities and fix hints
+- `repair` — repo sync (offline repair is an SRE capability)
+- `report` — diagnostic bundle zip for bug reports
+- `boot-time` — systemd-analyze summary/critical-chain/blame
+- `digest` — weekly activity summary with anomalies
 
-- DBus: `Rollback(tx)`
-- Side effects: calls backend.Revert() for each action (reverse order)
+### `sysman network list` / `wifi on|off` / `scan`
 
-### `sysman transaction history`
+NetworkManager wrapper (CLI only; GUI stays with the desktop applet).
 
-Alias for `sysman history`.
+### `sysman container list`
 
-### `sysman help [command]`
+podman (preferred) or docker containers.
 
-Show help.
+### `sysman repo list|add|remove|refresh`
 
----
+Repository management via fmpm.
 
----
+### `sysman display` / `user` / `boot`
 
-## Backend Coverage
+Deep-links into the DE's native settings modules (`LaunchModule`).
 
-| Action type | fmpm | config | service | restore |
-|-------------|------|--------|---------|---------|
-| install     | ✅   | ❌     | ❌      | ❌      |
-| remove      | ✅   | ❌     | ❌      | ❌      |
-| modify_config | ❌ | ✅    | ❌      | ❌      |
-| enable      | ❌   | ❌     | ✅      | ❌      |
-| disable     | ❌   | ❌     | ✅      | ❌      |
-| snapshot    | ❌   | ❌     | ❌      | ✅*     |
+## Boot
 
-*\* restore library exists but not wired to DBus yet*
+### `sysman boot list` / `default <id>` / `once <id>` / `settings`
 
-## Daemon
+systemd-boot entries: list (current marked `*`), set default, one-shot
+next boot. `settings` deep-links to the DE's bootloader module.
 
-```
-sysmgr [--system-bus] [--simulate]
-```
+## Exit behavior
 
-- `--system-bus`: connect to system bus (requires root)
-- `--simulate`: enable all simulation backends for testing
+- Ctrl-C cancels the pending transaction (SIGINT handler)
+- Previews show field-level diffs; nothing is applied without confirm

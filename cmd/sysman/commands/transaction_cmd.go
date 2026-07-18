@@ -122,6 +122,25 @@ func txDiff(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	fmt.Print(RenderDiff(result))
 }
 
+func txPurge(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	if len(args) < 1 {
+		Fatal("usage: sysman transaction purge <days> — delete history older than <days> days (failed transactions are kept)")
+	}
+	var days int32
+	if _, err := fmt.Sscanf(args[0], "%d", &days); err != nil || days < 1 {
+		Fatal("error: days must be a positive integer")
+	}
+	if !Confirm(fmt.Sprintf("Delete transactions older than %d days?", days)) {
+		fmt.Println("cancelled")
+		return
+	}
+	var n int64
+	if err := dbusCall(obj, "PurgeHistory", days).Store(&n); err != nil {
+		Fatal("error: %v", err)
+	}
+	fmt.Printf("  purged %d transaction(s)\n", n)
+}
+
 func txHistory(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	raw := len(args) > 0 && args[0] == "--json"
 

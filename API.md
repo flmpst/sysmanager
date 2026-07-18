@@ -151,6 +151,19 @@ same schema as `Preview`. Works on transactions of any status.
 
 Returns all transactions as a JSON array, newest first (`[]` when empty).
 
+### `PurgeHistory(older_than_days: Int32) → Int64`
+
+Deletes transactions older than N days (failed transactions are kept as
+evidence), plus their events. Returns the number deleted.
+
+### State versions & optimistic concurrency
+
+Every transaction records the global `state_version` at `Begin`. Commits
+are serialized globally; if another commit bumped the version in between,
+`Commit` fails with *"state changed since transaction was created"* and the
+caller must discard the transaction and re-preview. Rollback also bumps the
+version. The CLI re-previews automatically once on this error.
+
 ---
 
 ## Service methods
@@ -338,6 +351,19 @@ Requests a scan on the first WiFi device. Results are delivered through
 NetworkManager to desktop applets; this method only triggers the scan.
 
 ---
+
+## Boot (Tier 2, wraps systemd-boot)
+
+### `BootList() → String`
+
+```json
+[{"id":"flmp-6.9.3.conf","title":"FLMP Linux","linux":"/vmlinuz-linux","default":true}]
+```
+
+### `BootSetDefault(id: String, once: Boolean) → void`
+
+Sets the default boot entry via `bootctl` (or loader.conf fallback).
+`once=true` boots the entry only on the next boot.
 
 ## Containers (Tier 2, wraps podman/docker)
 

@@ -1,0 +1,10 @@
+[Unit]
+Description=SysManager daily snapshot timer
+Documentation=https://codeberg.org/flmp/sysmanager
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target

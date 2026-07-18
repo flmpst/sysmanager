@@ -1,6 +1,7 @@
 package transaction
 
 import (
+	"errors"
 	"testing"
 
 	"codeberg.org/flmp/sysmanager/libsyscore/state"
@@ -172,6 +173,78 @@ func TestCommitFailsOnNonPending(t *testing.T) {
 	err := mgr.Commit(tx)
 	if err == nil {
 		t.Fatal("expected error committing already committed transaction")
+	}
+}
+
+func TestCommitRejectsStaleStateVersion(t *testing.T) {
+	mgr := newTestManager(t)
+
+	tx1, err := mgr.Begin()
+	if err != nil {
+		t.Fatalf("Begin tx1: %v", err)
+	}
+	tx2, err := mgr.Begin()
+	if err != nil {
+		t.Fatalf("Begin tx2: %v", err)
+	}
+	if tx1.StateVersion != tx2.StateVersion {
+		t.Fatalf("expected same version, got %d and %d", tx1.StateVersion, tx2.StateVersion)
+	}
+
+	// tx2 commits first — bumps the global state version
+	if err := mgr.AddAction(tx2, Action{Type: ActionInstall, Target: "firefox"}); err != nil {
+		t.Fatalf("AddAction: %v", err)
+	}
+	if err := mgr.Commit(tx2); err != nil {
+		t.Fatalf("Commit tx2: %v", err)
+	}
+
+	// tx1 is now stale: its preview was computed against the old state
+	if err := mgr.AddAction(tx1, Action{Type: ActionInstall, Target: "vim"}); err != nil {
+		t.Fatalf("AddAction tx1: %v", err)
+	}
+	err = mgr.Commit(tx1)
+	if !errors.Is(err, ErrStateChanged) {
+		t.Fatalf("expected ErrStateChanged, got %v", err)
+	}
+	if tx1.Status != StatusFailed {
+		t.Fatalf("expected failed, got %s", tx1.Status)
+	}
+
+	// a fresh transaction sees the new version and commits fine
+	tx3, err := mgr.Begin()
+	if err != nil {
+		t.Fatalf("Begin tx3: %v", err)
+	}
+	if tx3.StateVersion != tx2.StateVersion+1 {
+		t.Fatalf("expected version %d, got %d", tx2.StateVersion+1, tx3.StateVersion)
+	}
+	if err := mgr.AddAction(tx3, Action{Type: ActionInstall, Target: "vim"}); err != nil {
+		t.Fatalf("AddAction tx3: %v", err)
+	}
+	if err := mgr.Commit(tx3); err != nil {
+		t.Fatalf("Commit tx3: %v", err)
+	}
+}
+
+func TestRollbackBumpsStateVersion(t *testing.T) {
+	mgr := newTestManager(t)
+	tx1, _ := mgr.Begin()
+	mgr.AddAction(tx1, Action{Type: ActionInstall, Target: "firefox"})
+	if err := mgr.Commit(tx1); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+
+	if err := mgr.Rollback(tx1); err != nil {
+		t.Fatalf("Rollback: %v", err)
+	}
+
+	tx2, err := mgr.Begin()
+	if err != nil {
+		t.Fatalf("Begin: %v", err)
+	}
+	if tx2.StateVersion != tx1.StateVersion+2 {
+		t.Fatalf("expected version %d after commit+rollback, got %d", tx1.StateVersion+2, tx2.StateVersion)
 	}
 }
 

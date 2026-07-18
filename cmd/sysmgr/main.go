@@ -98,9 +98,20 @@ func main() {
 			}
 		}
 
+		for _, unit := range []string{"sysmgr-snapshot-daily.service", "sysmgr-snapshot-daily.timer"} {
+			src := filepath.Join(filepath.Dir(binPath), "dist", "systemd", unit)
+			if data, err := os.ReadFile(src); err == nil {
+				if err := os.WriteFile(filepath.Join("/etc/systemd/system", unit), data, 0644); err != nil {
+					fmt.Fprintf(os.Stderr, "sysmgr --install: write %s: %v\n", unit, err)
+					os.Exit(1)
+				}
+			}
+		}
+
 		for _, cmd := range [][]string{
 			{"systemctl", "daemon-reload"},
 			{"systemctl", "enable", "--now", "sysmgr"},
+			{"systemctl", "enable", "--now", "sysmgr-snapshot-daily.timer"},
 		} {
 			if out, err := exec.Command(cmd[0], cmd[1:]...).CombinedOutput(); err != nil {
 				fmt.Fprintf(os.Stderr, "sysmgr --install: %s: %s\n", strings.Join(cmd, " "), strings.TrimSpace(string(out)))

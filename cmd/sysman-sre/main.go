@@ -158,25 +158,106 @@ func findSnapshotsDir(root string) string {
 
 // --- main menu ---
 
+// lastChangeSummary reads the journal and summarizes the most recent
+// transaction — the "why am I here" context for recovery.
+func (s *sre) lastChangeSummary() string {
+	jPath := filepath.Join(s.root, "var", "lib", "sysmanager", "journal.db")
+	j, err := transaction.NewJournal(jPath)
+	if err != nil {
+		return ""
+	}
+	defer j.Close()
+	txs, err := j.List()
+	if err != nil || len(txs) == 0 {
+		return ""
+	}
+	tx := txs[0]
+	var b strings.Builder
+	fmt.Fprintf(&b, "last change: %s at %s", tx.Status, tx.CreatedAt.Format("2006-01-02 15:04"))
+	if tx.Reason != "" {
+		fmt.Fprintf(&b, " (%s)", tx.Reason)
+	}
+	b.WriteString(" — ")
+	var installs, removals, configs, services int
+	for _, a := range tx.Actions {
+		switch a.Type {
+		case transaction.ActionInstall:
+			installs++
+		case transaction.ActionRemove:
+			removals++
+		case transaction.ActionModifyConfig, transaction.ActionSemanticConfig:
+			configs++
+		default:
+			services++
+		}
+	}
+	var parts []string
+	if installs > 0 {
+		parts = append(parts, fmt.Sprintf("%d installed", installs))
+	}
+	if removals > 0 {
+		parts = append(parts, fmt.Sprintf("%d removed", removals))
+	}
+	if configs > 0 {
+		parts = append(parts, fmt.Sprintf("%d config changes", configs))
+	}
+	if services > 0 {
+		parts = append(parts, fmt.Sprintf("%d service changes", services))
+	}
+	if len(parts) == 0 {
+		parts = append(parts, "no actions")
+	}
+	b.WriteString(strings.Join(parts, ", "))
+	return b.String()
+}
+
 func (s *sre) showMain() {
 	list := tview.NewList().ShowSecondaryText(false)
+
+	header := tview.NewTextView().SetDynamicColors(true)
+	headerText := "[white]Recovery actions"
+	if summary := s.lastChangeSummary(); summary != "" {
+		headerText = "[yellow]" + summary + "[white]"
+		if s.snapDir != "" {
+			headerText += "\n[gray]tip: 'Roll back to a snapshot' restores the state before this change"
+		}
+	}
+	header.SetText(headerText)
+	header.SetBorder(true).SetTitle(" Why am I here ")
+
 	list.SetBorder(true).SetTitle(" Recovery actions ")
 
 	if s.snapDir != "" {
 		list.AddItem("Roll back to a snapshot", "btrfs snapshot restore — reverses system breakage", 'r', s.showSnapshots)
+		list.AddItem("Create a safety snapshot", "snapshot the current (broken) state before repairing", 'c', s.createSafetySnapshot)
 	}
 	list.AddItem("View transactions", "journal of system changes (read-only)", 't', s.showTransactions)
 	list.AddItem("Repair boot", "reinstall bootloader + regenerate initramfs", 'b', s.repairBoot)
 	list.AddItem("Repair packages", "reinstall essential packages (best effort)", 'p', s.repairPackages)
+	list.AddItem("Enable network (wired)", "DHCP on the first ethernet device", 'n', s.enableNetwork)
 	list.AddItem("View logs", "errors from the previous boot", 'l', s.showLogs)
 	list.AddItem("Shell", "open a root shell (busybox)", 's', s.openShell)
 	list.AddItem("Reboot", "", 'q', s.reboot)
 
 	layout := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(s.status, 3, 0, false).
+		AddItem(header, 4, 0, false).
 		AddItem(list, 0, 1, true)
 	s.pages.AddPage("main", layout, true, true)
 	s.pages.SwitchToPage("main")
+}
+
+// createSafetySnapshot makes a manual snapshot of the current (broken)
+// system before any repair attempt.
+func (s *sre) createSafetySnapshot() {
+	mgr := restore.NewRecoveryManager(s.snapDir)
+	mgr.SetRootPrefix(s.root)
+	snap, err := mgr.CreateAuto("/", "sre: pre-repair safety snapshot")
+	if err != nil {
+		s.setStatus(fmt.Sprintf("[red]snapshot failed: %v", err))
+		return
+	}
+	s.setStatus(fmt.Sprintf("[green]safety snapshot created: %s", snap.ID))
 }
 
 // --- snapshot rollback ---
@@ -191,7 +272,11 @@ func (s *sre) showSnapshots() {
 	}
 
 	list := tview.NewList().ShowSecondaryText(false)
-	list.SetBorder(true).SetTitle(" Select snapshot to restore ")
+	title := " Select snapshot to restore "
+	if free := mgr.FreeSpace(); free >= 0 {
+		title = fmt.Sprintf(" Select snapshot (%.1f GiB free) ", float64(free)/float64(1<<30))
+	}
+	list.SetBorder(true).SetTitle(title)
 	for _, sn := range snaps {
 		sn := sn
 		auto := ""
@@ -401,6 +486,48 @@ func (s *sre) showLogs() {
 	s.pages.SwitchToPage("logs")
 }
 
+// --- network ---
+
+// enableNetwork runs DHCP on the first non-loopback ethernet device.
+// Package repair needs network access; wifi is out of scope in the SRE.
+func (s *sre) enableNetwork() {
+	ifaces, err := filepath.Glob("/sys/class/net/e*")
+	if err != nil || len(ifaces) == 0 {
+		s.setStatus("[red]no ethernet device found")
+		return
+	}
+	iface := filepath.Base(ifaces[0])
+	s.setStatus(fmt.Sprintf("[yellow]requesting DHCP on %s...", iface))
+	s.app.ForceDraw()
+
+	dhcp := ""
+	for _, c := range []string{"udhcpc", "dhcpcd", "dhclient"} {
+		if _, err := exec.LookPath(c); err == nil {
+			dhcp = c
+			break
+		}
+	}
+	if dhcp == "" {
+		s.setStatus("[red]no DHCP client available (udhcpc/dhcpcd/dhclient)")
+		return
+	}
+	var cmd *exec.Cmd
+	switch dhcp {
+	case "udhcpc":
+		cmd = exec.Command("udhcpc", "-i", iface, "-q", "-n")
+	case "dhcpcd":
+		cmd = exec.Command("dhcpcd", iface)
+	case "dhclient":
+		cmd = exec.Command("dhclient", iface)
+	}
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		s.setStatus(fmt.Sprintf("[red]DHCP on %s failed: %v (%s)", iface, err, strings.TrimSpace(string(out))))
+		return
+	}
+	s.setStatus(fmt.Sprintf("[green]network up on %s", iface))
+}
+
 // --- shell & power ---
 
 func (s *sre) openShell() {
@@ -425,6 +552,9 @@ func (s *sre) reboot() {
 		SetDoneFunc(func(idx int, _ string) {
 			if idx == 0 {
 				syscall.Sync()
+				if s.root != "" {
+					syscall.Unmount(s.root, 0)
+				}
 				syscall.Reboot(syscall.LINUX_REBOOT_CMD_RESTART)
 			} else {
 				s.pages.SwitchToPage("main")

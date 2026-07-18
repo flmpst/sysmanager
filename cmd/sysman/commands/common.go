@@ -77,6 +77,10 @@ func RunTx(obj dbus.BusObject, actType, target, paramsJSON, title string) {
 }
 
 func RunMultiTx(obj dbus.BusObject, actions []actionDef, title string) {
+	runMultiTx(obj, actions, title, true)
+}
+
+func runMultiTx(obj dbus.BusObject, actions []actionDef, title string, retryOnStale bool) {
 	var txID string
 	err := obj.Call(Iface+".BeginTransaction", 0).Store(&txID)
 	if err != nil {
@@ -136,6 +140,12 @@ func RunMultiTx(obj dbus.BusObject, actions []actionDef, title string) {
 	var result string
 	err = obj.Call(Iface+".Commit", 0, txID).Store(&result)
 	if err != nil {
+		cancelTx(obj, txID)
+		if retryOnStale && strings.Contains(err.Error(), "state changed since transaction was created") {
+			fmt.Println("  system state changed — re-previewing against the new state...")
+			runMultiTx(obj, actions, title, false)
+			return
+		}
 		Fatal("error: %v", err)
 	}
 

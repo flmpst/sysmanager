@@ -169,6 +169,7 @@ var tree = []Command{
 			{Name: "show", Description: "Show transaction details", Handler: txShow},
 			{Name: "diff", Description: "Show file-level state diff of a transaction", Handler: txDiff},
 			{Name: "history", Description: "Show transaction history", Handler: txHistory},
+			{Name: "purge", Description: "Delete history older than N days (keeps failed)", Handler: txPurge},
 		},
 	},
 	{
@@ -183,8 +184,13 @@ var tree = []Command{
 	},
 	{
 		Name:        "boot",
-		Description: "Open bootloader settings",
-		Handler:     handleBootOpen,
+		Description: "Bootloader and boot entries (systemd-boot)",
+		Subcommands: []Command{
+			{Name: "list", Description: "List boot entries", Handler: handleBootList},
+			{Name: "default", Description: "Set the default boot entry", Handler: handleBootSetDefault(false)},
+			{Name: "once", Description: "Boot an entry only on the next boot", Handler: handleBootSetDefault(true)},
+			{Name: "settings", Description: "Open bootloader settings (DE native)", Handler: handleBootOpen},
+		},
 	},
 	{
 		Name:        "rollback",
