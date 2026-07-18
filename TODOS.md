@@ -104,13 +104,13 @@
 
 ## System Recovery Environment (SRE)
 
-- [ ] Build an independent SRE as sysmanager's safety net (not a full PE): needed when update breaks desktop, GPU driver blackscreens, or bad config prevents boot
-- [ ] boot entry: systemd-boot → Normal Linux / Recovery Environment
-- [ ] Keep SRE minimal: initramfs + busybox/toybox + fmpm + sysmanager-cli (+ optional Qt Quick minimal UI); no full desktop
-- [ ] SRE reuses the same core components: shared transaction DB, package manager, snapshot, logs
+- [x] Build an independent SRE as sysmanager's safety net: dedicated initramfs image with statically-linked mouse-capable TUI (cmd/sysman-sre, tview + gpm), mkinitcpio + dracut hooks in dist/sre/
+- [x] boot entry: systemd-boot → Normal / Rescue (rescue.target) / SRE (independent initramfs); sysmgr --install-rescue writes both
+- [x] Keep SRE minimal: static Go binary (~8MiB) + busybox + btrfs (+ optional journalctl/gpm); no desktop, no dbus, no cgo
+- [x] SRE reuses the same core components: reads journal.db read-only, restore.NewRecoveryManager on the same snapshots (root rollback allowed only here, path remap onto /mnt)
 - [x] Pair with Btrfs: auto snapshot before update (e.g., @ #100 → #101); failed transaction offers rollback to previous snapshot (openSUSE Snapper style) — auto pre-commit snapshots in daemon.Commit, keep 3 (1 on <1GiB), manual snapshots never pruned; root-fs rollback refused until SRE exists
-- [ ] Fix scope creep: SRE only does fixed capabilities — (1) rollback transaction, (2) repair packages (reinstall/verify integrity, rpm -Va-like), (3) repair boot (regen initramfs, reinstall bootloader), (4) view logs (journalctl -b -1), (5) terminal
-- [ ] Same UI language as normal System Manager ("system maintenance mode", not scary black rescue shell) so users aren't confused
+- [x] Fix scope creep: SRE only does fixed capabilities — (1) rollback to snapshot + read-only transaction viewer, (2) repair packages (chroot essential-set reinstall), (3) repair boot (bootctl + mkinitcpio/dracut), (4) view logs (journalctl --root / text logs), (5) busybox shell
+- [x] Same UI language as normal System Manager: tview menu with mouse support and confirmations, not a bare shell
 - [ ] Priority order: (1) fmpm transaction model → (2) snapshot/rollback → (3) sysmanager daemon → (4) normal GUI → (5) SRE; SRE is a natural product of the transaction model, not an add-on
 
 ## System State Framework & Productization
@@ -211,7 +211,7 @@
 
 ## Next Actions (priority order)
 
-- [ ] **SRE (System Recovery Environment)** — the remaining core pillar: minimal initramfs + busybox + sysman CLI recovery entry; enables root-filesystem snapshot rollback (currently refused in restore.Manager.Rollback); see "System Recovery Environment" section
+- [x] **SRE (System Recovery Environment)** — independent initramfs + static mouse-capable TUI (cmd/sysman-sre); root-fs rollback unlocked via NewRecoveryManager + SetRootPrefix; mkinitcpio/dracut hooks + docs/sre.md; boot entries via --install-rescue
 - [ ] **WSL/Linux integration test** — run sysmgr daemon on real DBus session bus, walk through begin→add→preview→commit→rollback→history with sysman CLI, verify service backend calls systemctl on real units
 
 ### Completed (kept for reference)

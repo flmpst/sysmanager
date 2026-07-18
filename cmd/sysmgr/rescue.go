@@ -67,7 +67,62 @@ func installRescueEntry() error {
 		return fmt.Errorf("write %s: %w", dst, err)
 	}
 	fmt.Printf("rescue entry installed: %s (cloned from %s)\n", dst, filepath.Base(src))
-	fmt.Println("select 'SysManager Rescue' at the boot menu to enter rescue.target")
+
+	// Dedicated SRE initramfs entry (independent of the main initramfs)
+	if err := installSREEntry(entriesDir, string(data)); err != nil {
+		fmt.Printf("note: SRE entry skipped: %v\n", err)
+	}
+	fmt.Println("select the SysManager entry at the boot menu when needed")
+	return nil
+}
+
+// installSREEntry writes a boot entry pointing at the dedicated SRE
+// initramfs (initramfs-sre.img) when that image exists next to the
+// source entry's initrd.
+func installSREEntry(entriesDir, srcData string) error {
+	var initrdLine string
+	for _, line := range strings.Split(srcData, "\n") {
+		if strings.HasPrefix(line, "initrd") {
+			initrdLine = line
+			break
+		}
+	}
+	if initrdLine == "" {
+		return fmt.Errorf("source entry has no initrd line")
+	}
+	fields := strings.Fields(initrdLine)
+	if len(fields) < 2 {
+		return fmt.Errorf("malformed initrd line: %q", initrdLine)
+	}
+	initrdPath := fields[len(fields)-1]
+	sreImg := filepath.Join(filepath.Dir(initrdPath), "initramfs-sre.img")
+
+	// the loader paths are ESP-relative; check the file on the ESP itself
+	espRoot := filepath.Dir(filepath.Dir(entriesDir))
+	if _, err := os.Stat(filepath.Join(espRoot, sreImg)); err != nil {
+		return fmt.Errorf("%s not found (build it first, see docs/sre.md)", sreImg)
+	}
+
+	var out []string
+	for _, line := range strings.Split(srcData, "\n") {
+		switch {
+		case strings.HasPrefix(line, "title"):
+			out = append(out, "title    SysManager Recovery Environment (SRE)")
+		case strings.HasPrefix(line, "initrd"):
+			out = append(out, "initrd  "+sreImg)
+		default:
+			out = append(out, line)
+		}
+	}
+	dst := filepath.Join(entriesDir, "sysmanager-sre.conf")
+	content := strings.Join(out, "\n")
+	if !strings.HasSuffix(content, "\n") {
+		content += "\n"
+	}
+	if err := os.WriteFile(dst, []byte(content), 0644); err != nil {
+		return fmt.Errorf("write %s: %w", dst, err)
+	}
+	fmt.Printf("SRE entry installed: %s\n", dst)
 	return nil
 }
 

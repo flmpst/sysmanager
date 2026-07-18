@@ -1,0 +1,13 @@
+#!/bin/ash
+# mkinitcpio runtime hook: hand over to the SRE TUI.
+
+run_hook() {
+    modprobe btrfs 2>/dev/null
+
+    # mouse daemon (best effort)
+    gpm -m /dev/input/mice -t imps2 2>/dev/null &
+
+    export TERM=linux
+    export SHELL=/bin/sh
+    exec /bin/sre
+}

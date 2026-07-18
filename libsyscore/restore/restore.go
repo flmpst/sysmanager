@@ -29,6 +29,8 @@ type Manager struct {
 	simulate     bool
 	mu           sync.Mutex
 	metaPath     string
+	rootPrefix   string
+	recovery     bool
 }
 
 func NewManager(snapshotsDir string, simulate bool) *Manager {
@@ -40,6 +42,24 @@ func NewManager(snapshotsDir string, simulate bool) *Manager {
 		simulate:     simulate,
 		metaPath:     filepath.Join(snapshotsDir, "snapshots.json"),
 	}
+}
+
+// NewRecoveryManager creates a Manager for use inside the recovery
+// environment (SRE): root-filesystem rollback is allowed, and SetRootPrefix
+// can remap recorded absolute paths (e.g. "/") onto the mountpoint of the
+// real system (e.g. "/mnt"). Snapshot metadata on disk stays canonical.
+func NewRecoveryManager(snapshotsDir string) *Manager {
+	m := NewManager(snapshotsDir, false)
+	m.recovery = true
+	return m
+}
+
+// SetRootPrefix prefixes snapshot paths loaded from metadata. Use when the
+// real system is mounted somewhere other than / (SRE).
+func (m *Manager) SetRootPrefix(prefix string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.rootPrefix = strings.TrimSuffix(prefix, "/")
 }
 
 func (m *Manager) Create(subvol, description string) (*Snapshot, error) {
@@ -175,9 +195,10 @@ func (m *Manager) Rollback(id string) error {
 
 	// Refuse root filesystem rollback until the recovery environment (SRE)
 	// exists to handle it safely. See TODOS.md "System Recovery Environment".
-	if snap.Subvol == "/" {
+	if snap.Subvol == "/" && !m.recovery {
 		return fmt.Errorf("restore: refusing to rollback root filesystem (use recovery environment)")
 	}
+	m.remapPaths(snap)
 
 	if m.simulate || runtime.GOOS != "linux" {
 		fmt.Printf("[restore backend] simulation: rollback %s -> %s\n", snap.SnapshotDir, snap.Subvol)
@@ -216,6 +237,7 @@ func (m *Manager) Delete(id string) error {
 	if err != nil {
 		return err
 	}
+	m.remapPaths(snap)
 
 	if m.simulate || runtime.GOOS != "linux" {
 		fmt.Printf("[restore backend] simulation: btrfs subvolume delete %s\n", snap.SnapshotDir)
@@ -285,6 +307,16 @@ func findInMetas(metas []Snapshot, id string) (*Snapshot, error) {
 		}
 	}
 	return nil, fmt.Errorf("restore: snapshot %s not found", id)
+}
+
+// remapPaths applies the root prefix to a snapshot's recorded paths.
+// Metadata files are never rewritten — remapping is in-memory only.
+func (m *Manager) remapPaths(s *Snapshot) {
+	if m.rootPrefix == "" {
+		return
+	}
+	s.Subvol = m.rootPrefix + s.Subvol
+	s.SnapshotDir = m.rootPrefix + s.SnapshotDir
 }
 
 func (m *Manager) loadMetas() ([]Snapshot, error) {

@@ -1,0 +1,36 @@
+#!/bin/bash
+# mkinitcpio install hook: SysManager Recovery Environment.
+# Produces a self-contained initramfs whose only purpose is running
+# the sysman-sre TUI. Include in a dedicated preset, e.g.:
+#   HOOKS=(base udev sre)
+
+build() {
+    # the statically linked SRE menu (no libs needed)
+    add_binary /usr/lib/sysmanager/sysman-sre /bin/sre
+
+    # userspace minimum: shell, mount helpers, blkid
+    add_binary busybox
+    add_binary blkid
+    for app in sh mount umount cat tail chroot sync reboot; do
+        add_symlink "/usr/bin/$app" busybox
+    done
+
+    # btrfs for snapshot rollback
+    add_binary btrfs
+
+    # optional: read previous-boot journals
+    add_binary journalctl
+
+    # optional: mouse support on the Linux console (tview/tcell via gpm)
+    add_binary gpm
+
+    add_runscript
+}
+
+help() {
+    cat <<'HELPEOF'
+SysManager Recovery Environment (SRE).
+Boots into the sysman-sre TUI: snapshot rollback, transaction viewer,
+boot/package repair, logs, shell. Mouse via gpm if available.
+HELPEOF
+}
