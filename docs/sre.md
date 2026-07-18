@@ -39,7 +39,23 @@ recorded paths onto the mountpoint).
 
 ## Build the initramfs image
 
-### mkinitcpio
+### mkinitrd (FLMP, recommended)
+
+FLMP's own initramfs generator has a dedicated `sre` profile:
+
+```bash
+# 1. install the static binary
+install -Dm755 sysman-sre /usr/lib/sysmanager/sysman-sre
+
+# 2. build the SRE image (uses init-sre + the 50-sre build hook)
+mkinitrd -p sre -y
+# → /boot/initramfs-<kver>-sre.img with the TUI, busybox, btrfs,
+#   and optional journalctl/gpm (mouse)
+```
+
+See https://codeberg.org/flmp/mkinitrd for details.
+
+### mkinitcpio / dracut (reference for other distros)
 
 ```bash
 install -Dm755 sysman-sre /usr/lib/sysmanager/sysman-sre
