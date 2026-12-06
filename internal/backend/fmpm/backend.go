@@ -1,17 +1,16 @@
 package fmpm
 
 import (
-	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"sort"
 	"strings"
 	"unicode/utf8"
 
+	fmpmv2 "codeberg.org/flmp/fmpm/pkg/fmpm"
 	"codeberg.org/flmp/sysmanager/libsyscore/log"
 	"codeberg.org/flmp/sysmanager/libsyscore/state"
 	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
@@ -25,39 +24,23 @@ type simRepo struct {
 	Priority int    `json:"priority"`
 }
 
-// OfflinePlanSummary mirrors FMPM v2's /var/lib/fmpm/offline-plan.json.
-type OfflinePlanSummary struct {
-	CreatedAt int64 `json:"created_at"`
-	MaxImpact string `json:"max_impact"`
-	Packages  []struct {
-		ArchivePath string `json:"archive_path"`
-		SHA256      string `json:"sha256"`
-		Name        string `json:"name"`
-		Arch        string `json:"arch"`
-		Version     string `json:"version"`
-	} `json:"packages"`
-}
-
-// Backend is a 100% pure-Go (zero-CGO) backend for FMPM v2.
-// It reads FMPM v2's SQLite WAL database (fmpm.db) directly and delegates
-// transactional mutations to the static `fmpm` v2 binary.
+// Backend integrates sysmanager with FMPM v2 strictly through its public Go SDK (codeberg.org/flmp/fmpm/pkg/fmpm).
+// Zero CGO, zero direct access to fmpm.db.
 type Backend struct {
 	simulate bool
-	rootDir  string // e.g. "/var/lib/fmpm"
-	cacheDir string // e.g. "/var/cache/fmpm"
-	sysRoot  string // e.g. "/"
+	client   *fmpmv2.Client
 	fmpmBin  string
-	db       *sql.DB
 	backup   map[string]state.PackageState
 	simRepos []simRepo
 }
 
-func New(root, cache string) (*Backend, error) {
+// New opens an FMPM v2 client rooted at sysRoot (pass "/" for the live system).
+func New(sysRoot, _ string) (*Backend, error) {
+	if sysRoot == "" || sysRoot == "/var/lib/fmpm" {
+		sysRoot = "/"
+	}
 	b := &Backend{
 		simulate: os.Getenv("SYSMGR_SIMULATE_FMPM") == "1",
-		rootDir:  root,
-		cacheDir: cache,
-		sysRoot:  "/",
 		fmpmBin:  "fmpm",
 		backup:   make(map[string]state.PackageState),
 		simRepos: []simRepo{},
@@ -66,51 +49,18 @@ func New(root, cache string) (*Backend, error) {
 		b.fmpmBin = envBin
 	}
 	if !b.simulate {
-		dbPath := filepath.Join(root, "fmpm.db")
-		// Graceful fallback for legacy v1 installations still using packages.db
-		if _, err := os.Stat(dbPath); os.IsNotExist(err) {
-			legacy := filepath.Join(root, "packages.db")
-			if _, err2 := os.Stat(legacy); err2 == nil {
-				dbPath = legacy
-			}
-		}
-		if err := os.MkdirAll(root, 0755); err != nil {
-			return nil, fmt.Errorf("fmpm: mkdir %s: %w", root, err)
-		}
-		conn, err := sql.Open(sqliteDriverName, dbPath+"?_journal_mode=WAL&_busy_timeout=5000")
+		cli, err := fmpmv2.Open(sysRoot)
 		if err != nil {
-			return nil, fmt.Errorf("fmpm: open db %s: %w", dbPath, err)
+			return nil, fmt.Errorf("fmpm: open client (%s): %w", sysRoot, err)
 		}
-		b.db = conn
-		b.ensureReposTable()
+		b.client = cli
 	}
 	return b, nil
-}
-
-func (b *Backend) ensureReposTable() {
-	if b.db == nil {
-		return
-	}
-	if _, err := b.db.Exec(`CREATE TABLE IF NOT EXISTS repositories (
-		name            TEXT PRIMARY KEY,
-		url             TEXT NOT NULL,
-		priority        INTEGER NOT NULL DEFAULT 50,
-		enabled         INTEGER NOT NULL DEFAULT 1,
-		gpg_fingerprint TEXT NOT NULL DEFAULT '',
-		last_sync       INTEGER NOT NULL DEFAULT 0,
-		last_serial     INTEGER NOT NULL DEFAULT 0,
-		last_etag       TEXT NOT NULL DEFAULT ''
-	)`); err != nil {
-		log.Warn("fmpm: ensure repositories table", "err", err)
-	}
 }
 
 func NewSimulated() *Backend {
 	return &Backend{
 		simulate: true,
-		rootDir:  "/var/lib/fmpm",
-		cacheDir: "/var/cache/fmpm",
-		sysRoot:  "/",
 		fmpmBin:  "fmpm",
 		backup:   make(map[string]state.PackageState),
 		simRepos: []simRepo{},
@@ -120,9 +70,9 @@ func NewSimulated() *Backend {
 func (b *Backend) Name() string { return backendName }
 
 func (b *Backend) Close() {
-	if b.db != nil {
-		_ = b.db.Close()
-		b.db = nil
+	if b.client != nil {
+		_ = b.client.Close()
+		b.client = nil
 	}
 }
 
@@ -147,33 +97,25 @@ func (b *Backend) NewAction(act transaction.Action) (transaction.ActionHandler, 
 	}
 }
 
-// HasPendingOfflineUpdate checks /var/lib/fmpm/offline-plan.json staged for @sre.
-func (b *Backend) HasPendingOfflineUpdate() (*OfflinePlanSummary, error) {
-	planPath := filepath.Join(b.rootDir, "offline-plan.json")
-	raw, err := os.ReadFile(planPath)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
+func (b *Backend) HasPendingOfflineUpdate() (*fmpmv2.OfflinePlan, error) {
+	if b.simulate || b.client == nil {
+		return nil, nil
 	}
-	var plan OfflinePlanSummary
-	if err := json.Unmarshal(raw, &plan); err != nil {
-		return nil, fmt.Errorf("parse offline-plan.json: %w", err)
-	}
-	return &plan, nil
+	return b.client.PendingOfflineUpdate()
 }
 
-// HasInterruptedJournal reports whether /var/lib/fmpm/journal.json exists after a crash.
 func (b *Backend) HasInterruptedJournal() bool {
-	_, err := os.Stat(filepath.Join(b.rootDir, "journal.json"))
-	return err == nil
+	if b.simulate || b.client == nil {
+		return false
+	}
+	return b.client.HasInterruptedJournal()
 }
 
-// NeedsReboot reports whether FMPM v2 flagged /run/fmpm/reboot-required.
 func (b *Backend) NeedsReboot() bool {
-	_, err := os.Stat(filepath.Join(b.sysRoot, "run", "fmpm", "reboot-required"))
-	return err == nil
+	if b.simulate || b.client == nil {
+		return false
+	}
+	return b.client.NeedsReboot()
 }
 
 // ScheduleSREOfflineUpdate sets a one-shot boot entry into @sre so the staged offline plan
@@ -220,10 +162,10 @@ func (b *Backend) cgoRemove(name string) error {
 }
 
 func (b *Backend) cgoSync() error {
-	if b.simulate {
+	if b.simulate || b.client == nil {
 		return nil
 	}
-	return b.runFMPM("update")
+	return b.client.SyncAllRepos()
 }
 
 type RepoPkgInfo struct {
@@ -239,22 +181,16 @@ func (b *Backend) PackageInfo(name string) (*RepoPkgInfo, error) {
 	if name == "" {
 		return nil, fmt.Errorf("fmpm: package name is empty")
 	}
-	if b.db != nil && !b.simulate {
-		var p RepoPkgInfo
-		var metaJSON string
-		err := b.db.QueryRow(`
-			SELECT name, version, arch, repo, meta_json
-			FROM repo_packages WHERE name = ? ORDER BY version DESC LIMIT 1
-		`, name).Scan(&p.Name, &p.Version, &p.Architecture, &p.Repository, &metaJSON)
-		if err == nil {
-			var meta struct {
-				Description string `json:"description"`
-				Impact      string `json:"impact"`
-			}
-			_ = json.Unmarshal([]byte(metaJSON), &meta)
-			p.Description = meta.Description
-			p.Impact = meta.Impact
-			return &p, nil
+	if b.client != nil && !b.simulate {
+		if p, err := b.client.PackageInfo(name); err == nil {
+			return &RepoPkgInfo{
+				Name:         p.Name,
+				Version:      p.Version,
+				Architecture: p.Architecture,
+				Description:  p.Description,
+				Repository:   p.Repository,
+				Impact:       p.Impact,
+			}, nil
 		}
 	}
 	for _, cn := range commonPackages {
@@ -269,33 +205,20 @@ func (b *Backend) SearchPackages(query string) ([]RepoPkgInfo, error) {
 	if query == "" {
 		return nil, nil
 	}
-	if b.db != nil && !b.simulate {
-		rows, err := b.db.Query(`
-			SELECT name, version, arch, repo, meta_json
-			FROM repo_packages
-			WHERE lower(name) LIKE ? OR lower(meta_json) LIKE ?
-			ORDER BY name, version DESC LIMIT 50
-		`, "%"+strings.ToLower(query)+"%", "%"+strings.ToLower(query)+"%")
-		if err == nil {
-			defer rows.Close()
-			var result []RepoPkgInfo
-			for rows.Next() {
-				var p RepoPkgInfo
-				var metaJSON string
-				if err := rows.Scan(&p.Name, &p.Version, &p.Architecture, &p.Repository, &metaJSON); err == nil {
-					var meta struct {
-						Description string `json:"description"`
-						Impact      string `json:"impact"`
-					}
-					_ = json.Unmarshal([]byte(metaJSON), &meta)
-					p.Description = meta.Description
-					p.Impact = meta.Impact
-					result = append(result, p)
-				}
+	if b.client != nil && !b.simulate {
+		if pkgs, err := b.client.SearchPackages(query); err == nil && len(pkgs) > 0 {
+			result := make([]RepoPkgInfo, 0, len(pkgs))
+			for _, p := range pkgs {
+				result = append(result, RepoPkgInfo{
+					Name:         p.Name,
+					Version:      p.Version,
+					Architecture: p.Architecture,
+					Description:  p.Description,
+					Repository:   p.Repository,
+					Impact:       p.Impact,
+				})
 			}
-			if len(result) > 0 {
-				return result, nil
-			}
+			return result, nil
 		}
 	}
 	queryLower := strings.ToLower(query)
@@ -378,15 +301,10 @@ func (b *Backend) getAllKnownPackages() []string {
 	for _, p := range commonPackages {
 		seen[p] = true
 	}
-	if b.db != nil && !b.simulate {
-		rows, err := b.db.Query(`SELECT DISTINCT name FROM repo_packages`)
-		if err == nil {
-			defer rows.Close()
-			for rows.Next() {
-				var name string
-				if rows.Scan(&name) == nil {
-					seen[name] = true
-				}
+	if b.client != nil && !b.simulate {
+		if names, err := b.client.ListKnownPackageNames(); err == nil {
+			for _, n := range names {
+				seen[n] = true
 			}
 		}
 	}
@@ -398,24 +316,16 @@ func (b *Backend) getAllKnownPackages() []string {
 }
 
 func (b *Backend) RepoList() (string, error) {
-	if b.simulate || b.db == nil {
+	if b.simulate || b.client == nil {
 		buf, err := json.Marshal(b.simRepos)
 		if err != nil {
 			return "[]", nil
 		}
 		return string(buf), nil
 	}
-	rows, err := b.db.Query(`SELECT name, url, priority FROM repositories WHERE enabled = 1 ORDER BY priority DESC, name`)
+	repos, err := b.client.RepoList()
 	if err != nil {
 		return "[]", err
-	}
-	defer rows.Close()
-	repos := []simRepo{}
-	for rows.Next() {
-		var r simRepo
-		if err := rows.Scan(&r.Name, &r.URL, &r.Priority); err == nil {
-			repos = append(repos, r)
-		}
 	}
 	buf, _ := json.Marshal(repos)
 	return string(buf), nil
@@ -425,7 +335,7 @@ func (b *Backend) RepoAdd(name, url string, priority int) error {
 	if priority <= 0 {
 		priority = 50
 	}
-	if b.simulate || b.db == nil {
+	if b.simulate || b.client == nil {
 		for _, r := range b.simRepos {
 			if r.Name == name {
 				return fmt.Errorf("repo %s already exists", name)
@@ -434,15 +344,11 @@ func (b *Backend) RepoAdd(name, url string, priority int) error {
 		b.simRepos = append(b.simRepos, simRepo{Name: name, URL: url, Priority: priority})
 		return nil
 	}
-	_, err := b.db.Exec(`
-		INSERT INTO repositories(name, url, priority, enabled) VALUES(?, ?, ?, 1)
-		ON CONFLICT(name) DO UPDATE SET url=excluded.url, priority=excluded.priority, enabled=1
-	`, name, url, priority)
-	return err
+	return b.client.RepoAdd(name, url, priority)
 }
 
 func (b *Backend) RepoRemove(name string) error {
-	if b.simulate || b.db == nil {
+	if b.simulate || b.client == nil {
 		for i, r := range b.simRepos {
 			if r.Name == name {
 				b.simRepos = append(b.simRepos[:i], b.simRepos[i+1:]...)
@@ -451,14 +357,7 @@ func (b *Backend) RepoRemove(name string) error {
 		}
 		return fmt.Errorf("repo %s not found", name)
 	}
-	res, err := b.db.Exec(`DELETE FROM repositories WHERE name = ?`, name)
-	if err != nil {
-		return err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return fmt.Errorf("repo %s not found", name)
-	}
-	return nil
+	return b.client.RepoRemove(name)
 }
 
 func (b *Backend) RepoSync() error {
