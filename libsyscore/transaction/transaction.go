@@ -14,6 +14,7 @@ type ActionType string
 const (
 	ActionInstall        ActionType = "install"
 	ActionRemove         ActionType = "remove"
+	ActionUpgrade        ActionType = "upgrade"
 	ActionEnable         ActionType = "enable"
 	ActionDisable        ActionType = "disable"
 	ActionStart          ActionType = "start"
@@ -35,7 +36,8 @@ type TxStatus string
 
 const (
 	StatusPending    TxStatus = "pending"
-	StatusCommitted  TxStatus = "committed"
+	StatusCommitted     TxStatus = "committed"
+	StatusStagedOffline TxStatus = "staged_offline"
 	StatusRolledBack TxStatus = "rolled_back"
 	StatusCancelled  TxStatus = "cancelled"
 	StatusFailed     TxStatus = "failed"
@@ -57,6 +59,19 @@ type Transaction struct {
 // by another commit after this transaction was created. The caller should
 // discard the transaction, re-preview, and create a fresh one.
 var ErrStateChanged = errors.New("state changed since transaction was created")
+
+// StateRefresher is optionally implemented by backends whose authoritative state
+// lives outside sysmanager's journal (e.g. FMPM v2 fmpm.db). Begin() invokes it
+// so CLI operations performed directly via `fmpm` never cause state split-brain.
+type StateRefresher interface {
+	RefreshState(current *state.SystemState) error
+}
+
+// OfflineStageDetector is optionally implemented by backends that may stage
+// critical_runtime updates for @sre offline application instead of applying online.
+type OfflineStageDetector interface {
+	ConsumeStagedOffline() bool
+}
 
 type Manager struct {
 	backends []Backend
@@ -84,6 +99,11 @@ func (m *Manager) Begin() (*Transaction, error) {
 	current := state.NewSystemState()
 	if last != nil && last.StateAfter != nil {
 		current = last.StateAfter
+	}
+	for _, b := range m.backends {
+		if r, ok := b.(StateRefresher); ok {
+			_ = r.RefreshState(current)
+		}
 	}
 	version, err := m.journal.StateVersion()
 	if err != nil {
@@ -180,8 +200,18 @@ func (m *Manager) Commit(tx *Transaction) error {
 
 	now := time.Now()
 	currentState.CapturedAt = now
+	stagedOffline := false
+	for _, b := range m.backends {
+		if d, ok := b.(OfflineStageDetector); ok && d.ConsumeStagedOffline() {
+			stagedOffline = true
+		}
+	}
 	tx.StateAfter = currentState
-	tx.Status = StatusCommitted
+	if stagedOffline {
+		tx.Status = StatusStagedOffline
+	} else {
+		tx.Status = StatusCommitted
+	}
 	tx.CommittedAt = &now
 	if _, err := m.journal.bumpStateVersion(); err != nil {
 		return fmt.Errorf("bump state version: %w", err)

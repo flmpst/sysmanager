@@ -71,3 +71,13 @@ func levenshtein(a, b string) int {
 	}
 	return prev[lb]
 }
+
+func min(first int, rest ...int) int {
+	m := first
+	for _, v := range rest {
+		if v < m {
+			m = v
+		}
+	}
+	return m
+}

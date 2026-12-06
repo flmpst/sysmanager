@@ -30,8 +30,9 @@ type Backend struct {
 	simulate bool
 	client   *fmpmv2.Client
 	fmpmBin  string
-	backup   map[string]state.PackageState
-	simRepos []simRepo
+	backup        map[string]state.PackageState
+	simRepos      []simRepo
+	stagedOffline bool
 }
 
 // New opens an FMPM v2 client rooted at sysRoot (pass "/" for the live system).
@@ -77,7 +78,7 @@ func (b *Backend) Close() {
 }
 
 func (b *Backend) CanHandle(act transaction.Action) bool {
-	return act.Type == transaction.ActionInstall || act.Type == transaction.ActionRemove
+	return act.Type == transaction.ActionInstall || act.Type == transaction.ActionRemove || act.Type == transaction.ActionUpgrade
 }
 
 func (b *Backend) NewAction(act transaction.Action) (transaction.ActionHandler, error) {
@@ -89,6 +90,11 @@ func (b *Backend) NewAction(act transaction.Action) (transaction.ActionHandler, 
 		}, nil
 	case transaction.ActionRemove:
 		return &removeAction{
+			BaseAction: transaction.BaseAction{ActType: act.Type, ActTarget: act.Target, Params: act.Params},
+			b:          b,
+		}, nil
+	case transaction.ActionUpgrade:
+		return &upgradeAction{
 			BaseAction: transaction.BaseAction{ActType: act.Type, ActTarget: act.Target, Params: act.Params},
 			b:          b,
 		}, nil
@@ -151,14 +157,14 @@ func (b *Backend) cgoInstall(name string) error {
 	if b.simulate {
 		return nil
 	}
-	return b.runFMPM("in", name)
+	return b.runFMPM("install", "-y", name)
 }
 
 func (b *Backend) cgoRemove(name string) error {
 	if b.simulate {
 		return nil
 	}
-	return b.runFMPM("rm", name)
+	return b.runFMPM("remove", "-y", name)
 }
 
 func (b *Backend) cgoSync() error {
@@ -362,4 +368,47 @@ func (b *Backend) RepoRemove(name string) error {
 
 func (b *Backend) RepoSync() error {
 	return b.cgoSync()
+}
+
+// RefreshState synchronizes SystemState.Packages with the live FMPM v2 database
+// using composite `name:arch` keys so CLI fmpm changes never cause split-brain.
+func (b *Backend) RefreshState(current *state.SystemState) error {
+	if b.simulate || b.client == nil || current == nil {
+		return nil
+	}
+	installed, err := b.client.ListInstalled()
+	if err != nil {
+		return err
+	}
+	fresh := make(map[string]state.PackageState, len(installed))
+	for _, p := range installed {
+		arch := normalizeArch(p.Arch)
+		key := pkgKey(p.Name, arch)
+		fresh[key] = state.PackageState{
+			Name:      p.Name,
+			Version:   fmt.Sprintf("%s-%d", p.Version, p.Release),
+			Arch:      arch,
+			Source:    state.SourceOfficial,
+			Essential: p.Essential,
+		}
+	}
+	current.Packages = fresh
+	return nil
+}
+
+// ConsumeStagedOffline returns true if the last Apply staged an @sre offline update.
+func (b *Backend) ConsumeStagedOffline() bool {
+	v := b.stagedOffline
+	b.stagedOffline = false
+	return v
+}
+
+func (b *Backend) cgoUpgrade(name string) error {
+	if b.simulate {
+		return nil
+	}
+	if name == "" || name == "*" {
+		return b.runFMPM("upgrade", "-y")
+	}
+	return b.runFMPM("upgrade", "-y", name)
 }

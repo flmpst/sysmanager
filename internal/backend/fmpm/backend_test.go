@@ -75,7 +75,7 @@ func TestBackendApplyInstall(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	pkg, ok := after.Packages["firefox"]
+	pkg, ok := after.Packages["firefox:x86_64"]
 	if !ok {
 		t.Fatal("expected firefox in state")
 	}
@@ -103,11 +103,11 @@ func TestBackendApplyInstallWithParams(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Apply: %v", err)
 	}
-	pkg := after.Packages["python"]
+	pkg := after.Packages["python:aarch64"]
 	if pkg.Version != "3.12" {
 		t.Fatalf("expected version 3.12, got %s", pkg.Version)
 	}
-	if pkg.Arch != "arm64" {
+	if pkg.Arch != "aarch64" {
 		t.Fatalf("expected arch arm64, got %s", pkg.Arch)
 	}
 	if pkg.Source != state.SourceCommunity {
@@ -183,7 +183,7 @@ func TestBackendRevertRemove(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Revert: %v", err)
 	}
-	pkg, ok := afterRevert.Packages["git"]
+	pkg, ok := afterRevert.Packages["git:x86_64"]
 	if !ok {
 		t.Fatal("expected git to be restored after revert")
 	}
