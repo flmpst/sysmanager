@@ -14,6 +14,7 @@ type pkgEntry struct {
 	Architecture string `json:"architecture"`
 	Description  string `json:"description"`
 	Repository   string `json:"repository"`
+	Impact       string `json:"impact,omitempty"`
 }
 
 func handlePackageSearch(conn *dbus.Conn, obj dbus.BusObject, args []string) {
@@ -40,7 +41,11 @@ func handlePackageSearch(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 		if desc == "" || desc == "common package (simulated)" {
 			desc = "—"
 		}
-		fmt.Fprintf(os.Stdout, "  %-30s %-12s %s\n", p.Name, p.Version, desc)
+		label := p.Name
+		if p.Architecture != "" {
+			label += ":" + p.Architecture
+		}
+		fmt.Fprintf(os.Stdout, "  %-34s %-12s %s\n", label, p.Version, desc)
 	}
 	fmt.Fprintf(os.Stderr, "\n  %d packages found\n", len(pkgs))
 }
@@ -69,6 +74,9 @@ func handlePackageInfo(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 		fmt.Printf("  Description: %s\n", info.Description)
 	}
 	fmt.Printf("  Repository:  %s\n", info.Repository)
+	if info.Impact != "" && info.Impact != "none" {
+		fmt.Printf("  Impact:      %s\n", info.Impact)
+	}
 }
 
 func handlePackageShow(conn *dbus.Conn, obj dbus.BusObject, args []string) {
@@ -143,7 +151,9 @@ func handlePackageList(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	}
 	type instPkg struct {
 		Name    string `json:"name"`
+		Arch    string `json:"arch,omitempty"`
 		Version string `json:"version"`
+		Pinned  bool   `json:"pinned,omitempty"`
 	}
 	var pkgs []instPkg
 	if err := json.Unmarshal([]byte(raw), &pkgs); err != nil {
@@ -154,7 +164,15 @@ func handlePackageList(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 		return
 	}
 	for _, p := range pkgs {
-		fmt.Printf("  %-30s %s\n", p.Name, p.Version)
+		label := p.Name
+		if p.Arch != "" {
+			label += ":" + p.Arch
+		}
+		pinTag := ""
+		if p.Pinned {
+			pinTag = " [pinned]"
+		}
+		fmt.Printf("  %-34s %s%s\n", label, p.Version, pinTag)
 	}
 	fmt.Fprintf(os.Stderr, "\n  %d packages installed\n", len(pkgs))
 }

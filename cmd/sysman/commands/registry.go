@@ -137,6 +137,16 @@ var tree = []Command{
 		},
 	},
 	{
+		Name:        "mirror",
+		Description: "Manage FMPM mirror groups (list/set/add/auto benchmark)",
+		Subcommands: []Command{
+			{Name: "list", Description: "List known mirrors in the official group", Handler: handleMirrorList},
+			{Name: "set", Description: "Switch primary mirror by short name (e.g. tuna)", Handler: handleMirrorSet},
+			{Name: "add", Description: "Add a custom mirror base URL", Handler: handleMirrorAdd},
+			{Name: "auto", Description: "Benchmark mirrors concurrently and rank fastest first", Handler: handleMirrorAuto},
+		},
+	},
+	{
 		Name:        "package",
 		Description: "Package management utilities",
 		Subcommands: []Command{

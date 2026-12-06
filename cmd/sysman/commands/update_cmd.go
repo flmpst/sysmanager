@@ -1,9 +1,11 @@
 package commands
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"strings"
 
 	"github.com/godbus/dbus/v5"
@@ -19,8 +21,20 @@ type updateInfo struct {
 }
 
 func handleUpdate(conn *dbus.Conn, obj dbus.BusObject, args []string) {
-	if _, err := os.Stat("/var/lib/fmpm/offline-plan.json"); err == nil {
-		fmt.Println("  [notice] an FMPM v2 offline update is already staged in /var/lib/fmpm/offline-plan.json — reboot into @sre to apply safely")
+	if rawPlan, err := os.ReadFile("/var/lib/fmpm/offline-plan.json"); err == nil {
+		var plan struct {
+			MaxImpact string            `json:"max_impact"`
+			Packages  []json.RawMessage `json:"packages"`
+		}
+		_ = json.Unmarshal(rawPlan, &plan)
+		fmt.Printf("  [notice] %d 个 FMPM v2 离线更新已就绪 (impact=%s)。\n", len(plan.Packages), plan.MaxImpact)
+		fmt.Print("  是否立即预约下次进入 @sre 并重启完成更新？[y/N] ")
+		ans, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+		if strings.EqualFold(strings.TrimSpace(ans), "y") {
+			_ = exec.Command("bootctl", "set-oneshot", "sre.conf").Run()
+			_ = exec.Command("systemctl", "reboot").Run()
+			return
+		}
 	}
 	if _, err := os.Stat("/run/fmpm/reboot-required"); err == nil {
 		fmt.Println("  [notice] a system reboot is recommended to finish applying previous updates")
@@ -33,7 +47,9 @@ func handleUpdate(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	}
 
 	var raw string
-	if err := dbusCall(obj, "GetUpdates").Store(&raw); err != nil {
+	if err := withSpinner("Checking for updates...", func() error {
+		return dbusCall(obj, "GetUpdates").Store(&raw)
+	}); err != nil {
 		Fatal("error: %v", err)
 	}
 	var updates []updateInfo

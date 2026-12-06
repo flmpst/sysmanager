@@ -130,6 +130,9 @@ private slots:
         auto *list = new QListWidget;
         struct Entry { QString text; const char *id; };
         QVector<Entry> entries;
+        int offlineCount = pendingOfflineUpdateCount();
+        if (offlineCount > 0)
+            entries.append(Entry{QString("Apply FMPM v2 offline update (%1 package(s))").arg(offlineCount), "offline-update"});
         if (!m_snapDir.isEmpty())
             entries.append(Entry{"Roll back to a snapshot", "rollback"});
         entries.append(Entry{"View transactions", "txs"});
@@ -157,7 +160,8 @@ private slots:
     }
 
     void dispatch(const QString &id) {
-        if (id == "rollback") showSnapshots();
+        if (id == "offline-update") applyOfflineUpdate();
+        else if (id == "rollback") showSnapshots();
         else if (id == "txs") showTransactions();
         else if (id == "boot") repairBoot();
         else if (id == "pkgs") repairPackages();
@@ -347,6 +351,35 @@ private slots:
         text->setReadOnly(true);
         text->setPlainText(log);
         showTextPage("Repair packages", text);
+    }
+
+    int pendingOfflineUpdateCount() const {
+        QFile f(m_root + "/var/lib/fmpm/offline-plan.json");
+        if (!f.open(QIODevice::ReadOnly)) return 0;
+        auto doc = QJsonDocument::fromJson(f.readAll());
+        if (!doc.isObject()) return 0;
+        return doc.object().value("packages").toArray().size();
+    }
+
+    void applyOfflineUpdate() {
+        auto *view = new QPlainTextEdit;
+        view->setReadOnly(true);
+        m_stack->addWidget(view);
+        m_stack->setCurrentWidget(view);
+        setStatus("Applying staged FMPM v2 offline update...");
+        setButtons({});
+        QApplication::processEvents();
+
+        auto [ok, out] = runSync("fmpm", {"--root", m_root, "apply-offline"});
+        if (!ok && out.contains("not found")) {
+            auto res = runSync("chroot", {m_root, "fmpm", "apply-offline"});
+            ok = res.first;
+            out = res.second;
+        }
+        view->setPlainText(out.isEmpty() ? (ok ? "Offline update applied cleanly." : "Offline update failed.") : out);
+        setStatus(ok ? "FMPM v2 offline update complete — ready to reboot"
+                     : "Offline update failed — use 'Roll back to a snapshot' to recover");
+        setButtons({{"Reboot", [this]() { confirmReboot(); }}, {"Back", [this]() { showMenu(); }}});
     }
 
     void confirmReboot() {

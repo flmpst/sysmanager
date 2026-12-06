@@ -42,7 +42,7 @@ func handleRepoAdd(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	}
 	name := args[0]
 	url := args[1]
-	priority := 10
+	priority := 50
 	if len(args) >= 3 {
 		var err error
 		priority, err = strconv.Atoi(args[2])
@@ -70,7 +70,9 @@ func handleRepoRemove(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 }
 
 func handleRepoRefresh(conn *dbus.Conn, obj dbus.BusObject, args []string) {
-	err := obj.Call(Iface+".RepoSync", 0).Store()
+	err := withSpinner("Refreshing repositories...", func() error {
+		return obj.Call(Iface+".RepoSync", 0).Store()
+	})
 	if err != nil {
 		Fatal("error: %v", err)
 	}
