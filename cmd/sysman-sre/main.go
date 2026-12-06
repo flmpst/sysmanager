@@ -227,6 +227,11 @@ func (s *sre) showMain() {
 
 	list.SetBorder(true).SetTitle(" Recovery actions ")
 
+	if plan := readFMPMOfflinePlan(s.root); plan != nil {
+		headerText = fmt.Sprintf("[green]Pending FMPM v2 offline update: %d package(s) (impact=%s)[white]\n", len(plan.Packages), plan.MaxImpact) + headerText
+		header.SetText(headerText)
+		list.AddItem("Apply FMPM offline update", fmt.Sprintf("snapshot + fmpm --root apply-offline (%d pkgs)", len(plan.Packages)), 'u', s.applyOfflineUpdate)
+	}
 	if s.snapDir != "" {
 		list.AddItem("Roll back to a snapshot", "btrfs snapshot restore — reverses system breakage", 'r', s.showSnapshots)
 		list.AddItem("Create a safety snapshot", "snapshot the current (broken) state before repairing", 'c', s.createSafetySnapshot)

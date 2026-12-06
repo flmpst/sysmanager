@@ -1,49 +1,20 @@
 package fmpm
 
-/*
-#cgo LDFLAGS: -L${SRCDIR} -Wl,-rpath,${SRCDIR} -lfmpm
-#include <stdlib.h>
-
-extern void* fmpm_executor_new(char* root, char* cache);
-extern void  fmpm_executor_free(void* ptr);
-extern void  fmpm_transaction_free(void* ptr);
-extern void* fmpm_solver_new(void);
-extern void  fmpm_solver_free(void* ptr);
-extern void  fmpm_solver_load_local(void* sptr, void* eptr);
-extern void  fmpm_solver_load_remote(void* sptr, void* eptr);
-extern void  fmpm_solver_add_target(void* ptr, char* name, char* action);
-extern void* fmpm_solver_resolve(void* ptr);
-extern char* fmpm_transaction_status(void* ptr);
-extern char* fmpm_transaction_conflict_message(void* ptr);
-extern int   fmpm_executor_execute(void* ptr, void* txnPtr);
-extern char* fmpm_executor_error(void* ptr);
-extern char* fmpm_query_search(void* ptr, char* q);
-extern char* fmpm_query_remote(void* ptr);
-extern char* fmpm_query_installed(void* ptr);
-extern char* fmpm_executor_repo_list(void* ptr);
-extern int   fmpm_executor_repo_add(void* ptr, char* name, char* url, int priority);
-extern int   fmpm_executor_repo_remove(void* ptr, char* name);
-extern int   fmpm_executor_repo_sync(void* ptr);
-extern int   fmpm_sync(void* ptr);
-extern void  FreeCString(char* s);
-*/
-import "C"
 import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
 	"unicode/utf8"
-	"unsafe"
 
 	"codeberg.org/flmp/sysmanager/libsyscore/log"
 	"codeberg.org/flmp/sysmanager/libsyscore/state"
 	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
-	_ "modernc.org/sqlite"
 )
 
 const backendName = "fmpm"
@@ -54,66 +25,104 @@ type simRepo struct {
 	Priority int    `json:"priority"`
 }
 
+// OfflinePlanSummary mirrors FMPM v2's /var/lib/fmpm/offline-plan.json.
+type OfflinePlanSummary struct {
+	CreatedAt int64 `json:"created_at"`
+	MaxImpact string `json:"max_impact"`
+	Packages  []struct {
+		ArchivePath string `json:"archive_path"`
+		SHA256      string `json:"sha256"`
+		Name        string `json:"name"`
+		Arch        string `json:"arch"`
+		Version     string `json:"version"`
+	} `json:"packages"`
+}
+
+// Backend is a 100% pure-Go (zero-CGO) backend for FMPM v2.
+// It reads FMPM v2's SQLite WAL database (fmpm.db) directly and delegates
+// transactional mutations to the static `fmpm` v2 binary.
 type Backend struct {
 	simulate bool
+	rootDir  string // e.g. "/var/lib/fmpm"
+	cacheDir string // e.g. "/var/cache/fmpm"
+	sysRoot  string // e.g. "/"
+	fmpmBin  string
+	db       *sql.DB
 	backup   map[string]state.PackageState
-	executor unsafe.Pointer
 	simRepos []simRepo
 }
 
 func New(root, cache string) (*Backend, error) {
 	b := &Backend{
 		simulate: os.Getenv("SYSMGR_SIMULATE_FMPM") == "1",
+		rootDir:  root,
+		cacheDir: cache,
+		sysRoot:  "/",
+		fmpmBin:  "fmpm",
 		backup:   make(map[string]state.PackageState),
 		simRepos: []simRepo{},
 	}
+	if envBin := os.Getenv("FMPM_BIN"); envBin != "" {
+		b.fmpmBin = envBin
+	}
 	if !b.simulate {
-		cRoot := C.CString(root)
-		cCache := C.CString(cache)
-		ex := C.fmpm_executor_new(cRoot, cCache)
-		C.free(unsafe.Pointer(cRoot))
-		C.free(unsafe.Pointer(cCache))
-		if ex == nil {
-			return nil, fmt.Errorf("fmpm: executor creation failed for root %s", root)
+		dbPath := filepath.Join(root, "fmpm.db")
+		// Graceful fallback for legacy v1 installations still using packages.db
+		if _, err := os.Stat(dbPath); os.IsNotExist(err) {
+			legacy := filepath.Join(root, "packages.db")
+			if _, err2 := os.Stat(legacy); err2 == nil {
+				dbPath = legacy
+			}
 		}
-		b.executor = ex
-		dbPath := filepath.Join(root, "packages.db")
-		b.ensureReposTable(dbPath)
+		if err := os.MkdirAll(root, 0755); err != nil {
+			return nil, fmt.Errorf("fmpm: mkdir %s: %w", root, err)
+		}
+		conn, err := sql.Open(sqliteDriverName, dbPath+"?_journal_mode=WAL&_busy_timeout=5000")
+		if err != nil {
+			return nil, fmt.Errorf("fmpm: open db %s: %w", dbPath, err)
+		}
+		b.db = conn
+		b.ensureReposTable()
 	}
 	return b, nil
 }
 
-func (b *Backend) ensureReposTable(dbPath string) {
-	db, err := sql.Open("sqlite", dbPath)
-	if err != nil {
-		log.Warn("fmpm: open repo db", "path", dbPath, "err", err)
+func (b *Backend) ensureReposTable() {
+	if b.db == nil {
 		return
 	}
-	defer db.Close()
-	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS repositories (
-		name        TEXT PRIMARY KEY,
-		url         TEXT,
-		priority    INTEGER DEFAULT 0,
-		enabled     INTEGER DEFAULT 1,
-		local_path  TEXT DEFAULT ''
+	if _, err := b.db.Exec(`CREATE TABLE IF NOT EXISTS repositories (
+		name            TEXT PRIMARY KEY,
+		url             TEXT NOT NULL,
+		priority        INTEGER NOT NULL DEFAULT 50,
+		enabled         INTEGER NOT NULL DEFAULT 1,
+		gpg_fingerprint TEXT NOT NULL DEFAULT '',
+		last_sync       INTEGER NOT NULL DEFAULT 0,
+		last_serial     INTEGER NOT NULL DEFAULT 0,
+		last_etag       TEXT NOT NULL DEFAULT ''
 	)`); err != nil {
-		log.Warn("fmpm: create repos table", "path", dbPath, "err", err)
+		log.Warn("fmpm: ensure repositories table", "err", err)
 	}
 }
 
 func NewSimulated() *Backend {
 	return &Backend{
 		simulate: true,
+		rootDir:  "/var/lib/fmpm",
+		cacheDir: "/var/cache/fmpm",
+		sysRoot:  "/",
+		fmpmBin:  "fmpm",
 		backup:   make(map[string]state.PackageState),
+		simRepos: []simRepo{},
 	}
 }
 
 func (b *Backend) Name() string { return backendName }
 
 func (b *Backend) Close() {
-	if b.executor != nil {
-		C.fmpm_executor_free(b.executor)
-		b.executor = nil
+	if b.db != nil {
+		_ = b.db.Close()
+		b.db = nil
 	}
 }
 
@@ -138,83 +147,83 @@ func (b *Backend) NewAction(act transaction.Action) (transaction.ActionHandler, 
 	}
 }
 
-func (b *Backend) solverExec(action, name string) error {
-	if b.executor == nil {
-		return fmt.Errorf("fmpm: not initialized")
+// HasPendingOfflineUpdate checks /var/lib/fmpm/offline-plan.json staged for @sre.
+func (b *Backend) HasPendingOfflineUpdate() (*OfflinePlanSummary, error) {
+	planPath := filepath.Join(b.rootDir, "offline-plan.json")
+	raw, err := os.ReadFile(planPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
 	}
-	ret := C.fmpm_sync(b.executor)
-	if ret != 0 {
-		return fmt.Errorf("fmpm sync before resolve failed")
+	var plan OfflinePlanSummary
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		return nil, fmt.Errorf("parse offline-plan.json: %w", err)
 	}
+	return &plan, nil
+}
 
-	solver := C.fmpm_solver_new()
-	if solver == nil {
-		return fmt.Errorf("fmpm: solver creation failed")
+// HasInterruptedJournal reports whether /var/lib/fmpm/journal.json exists after a crash.
+func (b *Backend) HasInterruptedJournal() bool {
+	_, err := os.Stat(filepath.Join(b.rootDir, "journal.json"))
+	return err == nil
+}
+
+// NeedsReboot reports whether FMPM v2 flagged /run/fmpm/reboot-required.
+func (b *Backend) NeedsReboot() bool {
+	_, err := os.Stat(filepath.Join(b.sysRoot, "run", "fmpm", "reboot-required"))
+	return err == nil
+}
+
+// ScheduleSREOfflineUpdate sets a one-shot boot entry into @sre so the staged offline plan
+// is applied cleanly on the next reboot.
+func (b *Backend) ScheduleSREOfflineUpdate() error {
+	if _, err := exec.LookPath("bootctl"); err == nil {
+		out, err := exec.Command("bootctl", "set-oneshot", "sre.conf").CombinedOutput()
+		if err == nil {
+			return nil
+		}
+		log.Warn("fmpm: bootctl set-oneshot failed, trying grub-editenv", "out", string(out), "err", err)
 	}
-	defer C.fmpm_solver_free(solver)
-
-	C.fmpm_solver_load_local(solver, b.executor)
-	C.fmpm_solver_load_remote(solver, b.executor)
-
-	cName := C.CString(name)
-	cAction := C.CString(action)
-	defer C.free(unsafe.Pointer(cName))
-	defer C.free(unsafe.Pointer(cAction))
-
-	C.fmpm_solver_add_target(solver, cName, cAction)
-
-	txn := C.fmpm_solver_resolve(solver)
-	if txn == nil {
-		return fmt.Errorf("fmpm: resolve returned nil")
+	if _, err := exec.LookPath("grub-editenv"); err == nil {
+		out, err := exec.Command("grub-editenv", "/boot/grub/grubenv", "set", "next_entry=FlmpLinux SRE (Offline Update)").CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("grub-editenv failed: %s: %w", strings.TrimSpace(string(out)), err)
+		}
+		return nil
 	}
-	defer C.fmpm_transaction_free(txn)
+	return fmt.Errorf("neither bootctl nor grub-editenv found to schedule @sre oneshot boot")
+}
 
-	status := C.GoString(C.fmpm_transaction_status(txn))
-	if status != "SUCCESS" {
-		msg := C.GoString(C.fmpm_transaction_conflict_message(txn))
-		return fmt.Errorf("fmpm resolve failed: %s", msg)
-	}
-
-	ret = C.fmpm_executor_execute(b.executor, txn)
-	if ret != 0 {
-		errStr := C.GoString(C.fmpm_executor_error(b.executor))
-		return fmt.Errorf("fmpm execute failed: %s", errStr)
+func (b *Backend) runFMPM(args ...string) error {
+	cmd := exec.Command(b.fmpmBin, args...)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("fmpm %s failed: %s (%w)", strings.Join(args, " "), strings.TrimSpace(string(out)), err)
 	}
 	return nil
 }
 
 func (b *Backend) cgoInstall(name string) error {
-	if b.executor == nil {
-		return fmt.Errorf("fmpm: not initialized")
+	if b.simulate {
+		return nil
 	}
-	return b.solverExec("install", name)
+	return b.runFMPM("in", name)
 }
 
 func (b *Backend) cgoRemove(name string) error {
-	if b.executor == nil {
-		return fmt.Errorf("fmpm: not initialized")
+	if b.simulate {
+		return nil
 	}
-	return b.solverExec("remove", name)
+	return b.runFMPM("rm", name)
 }
 
 func (b *Backend) cgoSync() error {
-	if b.executor == nil {
+	if b.simulate {
 		return nil
 	}
-	ret := C.fmpm_sync(b.executor)
-	if ret != 0 {
-		return fmt.Errorf("fmpm sync failed")
-	}
-	return nil
-}
-
-func cgoJSON(fn func() *C.char) string {
-	p := fn()
-	if p == nil {
-		return "[]"
-	}
-	defer C.FreeCString(p)
-	return C.GoString(p)
+	return b.runFMPM("update")
 }
 
 type RepoPkgInfo struct {
@@ -223,35 +232,34 @@ type RepoPkgInfo struct {
 	Architecture string `json:"architecture"`
 	Description  string `json:"description"`
 	Repository   string `json:"repository"`
+	Impact       string `json:"impact,omitempty"`
 }
 
 func (b *Backend) PackageInfo(name string) (*RepoPkgInfo, error) {
 	if name == "" {
 		return nil, fmt.Errorf("fmpm: package name is empty")
 	}
-	if b.executor != nil && !b.simulate {
-		raw := cgoJSON(func() *C.char {
-			cName := C.CString(name)
-			defer C.free(unsafe.Pointer(cName))
-			return C.fmpm_query_search(b.executor, cName)
-		})
-		var pkgs []struct {
-			N string `json:"n"`
-			V string `json:"v"`
-			A string `json:"a"`
-			D string `json:"d"`
-		}
-		if err := jsonUnmarshal([]byte(raw), &pkgs); err == nil {
-			for _, p := range pkgs {
-				if p.N == name {
-					return &RepoPkgInfo{Name: p.N, Version: p.V, Architecture: p.A, Description: p.D}, nil
-				}
+	if b.db != nil && !b.simulate {
+		var p RepoPkgInfo
+		var metaJSON string
+		err := b.db.QueryRow(`
+			SELECT name, version, arch, repo, meta_json
+			FROM repo_packages WHERE name = ? ORDER BY version DESC LIMIT 1
+		`, name).Scan(&p.Name, &p.Version, &p.Architecture, &p.Repository, &metaJSON)
+		if err == nil {
+			var meta struct {
+				Description string `json:"description"`
+				Impact      string `json:"impact"`
 			}
+			_ = json.Unmarshal([]byte(metaJSON), &meta)
+			p.Description = meta.Description
+			p.Impact = meta.Impact
+			return &p, nil
 		}
 	}
 	for _, cn := range commonPackages {
 		if cn == name {
-			return &RepoPkgInfo{Name: name, Version: "—", Description: "common package", Repository: "main"}, nil
+			return &RepoPkgInfo{Name: name, Version: "—", Description: "common package", Repository: "core"}, nil
 		}
 	}
 	return nil, fmt.Errorf("fmpm: package %s not found", name)
@@ -261,31 +269,40 @@ func (b *Backend) SearchPackages(query string) ([]RepoPkgInfo, error) {
 	if query == "" {
 		return nil, nil
 	}
-	if b.executor != nil && !b.simulate {
-		raw := cgoJSON(func() *C.char {
-			cQ := C.CString(query)
-			defer C.free(unsafe.Pointer(cQ))
-			return C.fmpm_query_search(b.executor, cQ)
-		})
-		var pkgs []struct {
-			N string `json:"n"`
-			V string `json:"v"`
-			A string `json:"a"`
-			D string `json:"d"`
-		}
-		if err := jsonUnmarshal([]byte(raw), &pkgs); err == nil {
-			result := make([]RepoPkgInfo, 0, len(pkgs))
-			for _, p := range pkgs {
-				result = append(result, RepoPkgInfo{Name: p.N, Version: p.V, Architecture: p.A, Description: p.D})
+	if b.db != nil && !b.simulate {
+		rows, err := b.db.Query(`
+			SELECT name, version, arch, repo, meta_json
+			FROM repo_packages
+			WHERE lower(name) LIKE ? OR lower(meta_json) LIKE ?
+			ORDER BY name, version DESC LIMIT 50
+		`, "%"+strings.ToLower(query)+"%", "%"+strings.ToLower(query)+"%")
+		if err == nil {
+			defer rows.Close()
+			var result []RepoPkgInfo
+			for rows.Next() {
+				var p RepoPkgInfo
+				var metaJSON string
+				if err := rows.Scan(&p.Name, &p.Version, &p.Architecture, &p.Repository, &metaJSON); err == nil {
+					var meta struct {
+						Description string `json:"description"`
+						Impact      string `json:"impact"`
+					}
+					_ = json.Unmarshal([]byte(metaJSON), &meta)
+					p.Description = meta.Description
+					p.Impact = meta.Impact
+					result = append(result, p)
+				}
 			}
-			return result, nil
+			if len(result) > 0 {
+				return result, nil
+			}
 		}
 	}
 	queryLower := strings.ToLower(query)
 	var result []RepoPkgInfo
 	for _, name := range commonPackages {
 		if strings.Contains(strings.ToLower(name), queryLower) {
-			result = append(result, RepoPkgInfo{Name: name, Version: "—", Description: "common package (simulated)", Repository: "main"})
+			result = append(result, RepoPkgInfo{Name: name, Version: "—", Description: "common package (simulated)", Repository: "core"})
 		}
 	}
 	if result == nil {
@@ -333,11 +350,18 @@ func (b *Backend) SuggestPackages(input string) []Suggestion {
 	result := make([]Suggestion, 0, limit)
 	maxInputLen := utf8.RuneCountInString(input)
 	for _, c := range candidates[:limit] {
-		maxLen := max(maxInputLen, utf8.RuneCountInString(c.name))
+		maxLen := maxInt(maxInputLen, utf8.RuneCountInString(c.name))
 		score := 1.0 - float64(c.dist)/float64(maxLen)
 		result = append(result, Suggestion{Name: c.name, Score: math.Round(score*100) / 100})
 	}
 	return result
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func (b *Backend) IsKnown(name string) bool {
@@ -354,14 +378,15 @@ func (b *Backend) getAllKnownPackages() []string {
 	for _, p := range commonPackages {
 		seen[p] = true
 	}
-	if b.executor != nil && !b.simulate {
-		raw := cgoJSON(func() *C.char {
-			return C.fmpm_query_remote(b.executor)
-		})
-		var pkgs []struct{ N string }
-		if err := jsonUnmarshal([]byte(raw), &pkgs); err == nil {
-			for _, p := range pkgs {
-				seen[p.N] = true
+	if b.db != nil && !b.simulate {
+		rows, err := b.db.Query(`SELECT DISTINCT name FROM repo_packages`)
+		if err == nil {
+			defer rows.Close()
+			for rows.Next() {
+				var name string
+				if rows.Scan(&name) == nil {
+					seen[name] = true
+				}
 			}
 		}
 	}
@@ -373,21 +398,34 @@ func (b *Backend) getAllKnownPackages() []string {
 }
 
 func (b *Backend) RepoList() (string, error) {
-	if b.executor == nil {
+	if b.simulate || b.db == nil {
 		buf, err := json.Marshal(b.simRepos)
 		if err != nil {
 			return "[]", nil
 		}
 		return string(buf), nil
 	}
-	raw := cgoJSON(func() *C.char {
-		return C.fmpm_executor_repo_list(b.executor)
-	})
-	return raw, nil
+	rows, err := b.db.Query(`SELECT name, url, priority FROM repositories WHERE enabled = 1 ORDER BY priority DESC, name`)
+	if err != nil {
+		return "[]", err
+	}
+	defer rows.Close()
+	repos := []simRepo{}
+	for rows.Next() {
+		var r simRepo
+		if err := rows.Scan(&r.Name, &r.URL, &r.Priority); err == nil {
+			repos = append(repos, r)
+		}
+	}
+	buf, _ := json.Marshal(repos)
+	return string(buf), nil
 }
 
 func (b *Backend) RepoAdd(name, url string, priority int) error {
-	if b.executor == nil {
+	if priority <= 0 {
+		priority = 50
+	}
+	if b.simulate || b.db == nil {
 		for _, r := range b.simRepos {
 			if r.Name == name {
 				return fmt.Errorf("repo %s already exists", name)
@@ -396,20 +434,15 @@ func (b *Backend) RepoAdd(name, url string, priority int) error {
 		b.simRepos = append(b.simRepos, simRepo{Name: name, URL: url, Priority: priority})
 		return nil
 	}
-	cName := C.CString(name)
-	cURL := C.CString(url)
-	defer C.free(unsafe.Pointer(cName))
-	defer C.free(unsafe.Pointer(cURL))
-	ret := C.fmpm_executor_repo_add(b.executor, cName, cURL, C.int(priority))
-	if ret != 0 {
-		errStr := C.GoString(C.fmpm_executor_error(b.executor))
-		return fmt.Errorf("fmpm: repo add failed: %s", errStr)
-	}
-	return nil
+	_, err := b.db.Exec(`
+		INSERT INTO repositories(name, url, priority, enabled) VALUES(?, ?, ?, 1)
+		ON CONFLICT(name) DO UPDATE SET url=excluded.url, priority=excluded.priority, enabled=1
+	`, name, url, priority)
+	return err
 }
 
 func (b *Backend) RepoRemove(name string) error {
-	if b.executor == nil {
+	if b.simulate || b.db == nil {
 		for i, r := range b.simRepos {
 			if r.Name == name {
 				b.simRepos = append(b.simRepos[:i], b.simRepos[i+1:]...)
@@ -418,24 +451,16 @@ func (b *Backend) RepoRemove(name string) error {
 		}
 		return fmt.Errorf("repo %s not found", name)
 	}
-	cName := C.CString(name)
-	defer C.free(unsafe.Pointer(cName))
-	ret := C.fmpm_executor_repo_remove(b.executor, cName)
-	if ret != 0 {
-		errStr := C.GoString(C.fmpm_executor_error(b.executor))
-		return fmt.Errorf("fmpm: repo remove failed: %s", errStr)
+	res, err := b.db.Exec(`DELETE FROM repositories WHERE name = ?`, name)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("repo %s not found", name)
 	}
 	return nil
 }
 
 func (b *Backend) RepoSync() error {
-	if b.executor == nil {
-		return nil
-	}
-	ret := C.fmpm_executor_repo_sync(b.executor)
-	if ret != 0 {
-		errStr := C.GoString(C.fmpm_executor_error(b.executor))
-		return fmt.Errorf("fmpm: repo sync failed: %s", errStr)
-	}
-	return nil
+	return b.cgoSync()
 }

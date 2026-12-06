@@ -3,6 +3,7 @@ package commands
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/godbus/dbus/v5"
@@ -18,6 +19,12 @@ type updateInfo struct {
 }
 
 func handleUpdate(conn *dbus.Conn, obj dbus.BusObject, args []string) {
+	if _, err := os.Stat("/var/lib/fmpm/offline-plan.json"); err == nil {
+		fmt.Println("  [notice] an FMPM v2 offline update is already staged in /var/lib/fmpm/offline-plan.json — reboot into @sre to apply safely")
+	}
+	if _, err := os.Stat("/run/fmpm/reboot-required"); err == nil {
+		fmt.Println("  [notice] a system reboot is recommended to finish applying previous updates")
+	}
 	securityOnly := false
 	for _, a := range args {
 		if a == "--security-only" {
