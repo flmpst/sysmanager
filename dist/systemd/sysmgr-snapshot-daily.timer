@@ -1,6 +1,6 @@
 [Unit]
 Description=SysManager daily snapshot timer
-Documentation=https://codeberg.org/flmp/sysmanager
+Documentation=https://github.com/flmpst/sysmanager
 
 [Timer]
 OnCalendar=daily

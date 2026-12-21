@@ -1,6 +1,6 @@
 package extension
 
-import "codeberg.org/flmp/sysmanager/libsyscore/transaction"
+import "github.com/flmpst/sysmanager/libsyscore/transaction"
 
 type ModuleMeta struct {
 	ID       string

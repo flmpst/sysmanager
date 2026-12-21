@@ -11,7 +11,7 @@ import (
 	"strings"
 	"syscall"
 
-	"codeberg.org/flmp/sysmanager/libsyscore/state"
+	"github.com/flmpst/sysmanager/libsyscore/state"
 )
 
 func statfs(path string) (*syscall.Statfs_t, error) {

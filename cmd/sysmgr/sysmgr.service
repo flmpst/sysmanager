@@ -1,6 +1,6 @@
 [Unit]
 Description=sysmanager daemon — transactional system management
-Documentation=https://codeberg.org/flmp/sysmanager
+Documentation=https://github.com/flmpst/sysmanager
 After=network.target dbus.service
 Wants=network.target dbus.service
 

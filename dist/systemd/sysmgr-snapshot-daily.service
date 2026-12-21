@@ -1,6 +1,6 @@
 [Unit]
 Description=SysManager daily snapshot
-Documentation=https://codeberg.org/flmp/sysmanager
+Documentation=https://github.com/flmpst/sysmanager
 Requires=dbus.service
 After=dbus.service
 

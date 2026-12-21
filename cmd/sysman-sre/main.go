@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"codeberg.org/flmp/sysmanager/libsyscore/restore"
-	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
+	"github.com/flmpst/sysmanager/libsyscore/restore"
+	"github.com/flmpst/sysmanager/libsyscore/transaction"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )

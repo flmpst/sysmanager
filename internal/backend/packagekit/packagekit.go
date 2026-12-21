@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"codeberg.org/flmp/sysmanager/libsyscore/log"
+	"github.com/flmpst/sysmanager/libsyscore/log"
 	"github.com/godbus/dbus/v5"
 )
 

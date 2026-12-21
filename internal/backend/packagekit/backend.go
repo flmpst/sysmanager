@@ -9,9 +9,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"codeberg.org/flmp/sysmanager/libsyscore/log"
-	"codeberg.org/flmp/sysmanager/libsyscore/state"
-	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
+	"github.com/flmpst/sysmanager/libsyscore/log"
+	"github.com/flmpst/sysmanager/libsyscore/state"
+	"github.com/flmpst/sysmanager/libsyscore/transaction"
 )
 
 const backendName = "packagekit"

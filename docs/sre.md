@@ -88,7 +88,7 @@ mkinitrd -p sre -y
 #   and optional journalctl/gpm (mouse)
 ```
 
-See https://codeberg.org/flmp/mkinitrd for details.
+See https://github.com/flmpst/mkinitrd for details.
 
 ### mkinitcpio / dracut (reference for other distros)
 

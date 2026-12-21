@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"codeberg.org/flmp/sysmanager/libsyscore/log"
-	"codeberg.org/flmp/sysmanager/libsyscore/state"
+	"github.com/flmpst/sysmanager/libsyscore/log"
+	"github.com/flmpst/sysmanager/libsyscore/state"
 )
 
 // createDiagnosticBundle collects system state, logs, and transaction

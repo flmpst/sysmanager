@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"codeberg.org/flmp/sysmanager/cmd/sysman/commands"
+	"github.com/flmpst/sysmanager/cmd/sysman/commands"
 	"github.com/godbus/dbus/v5"
 )
 

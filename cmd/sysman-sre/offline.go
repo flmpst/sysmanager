@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"codeberg.org/flmp/sysmanager/libsyscore/restore"
+	"github.com/flmpst/sysmanager/libsyscore/restore"
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )

@@ -5,10 +5,10 @@ import (
 	"os"
 	"testing"
 
-	cfgbackend "codeberg.org/flmp/sysmanager/internal/backend/config"
-	svcbackend "codeberg.org/flmp/sysmanager/internal/backend/service"
-	"codeberg.org/flmp/sysmanager/libsyscore/auth"
-	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
+	cfgbackend "github.com/flmpst/sysmanager/internal/backend/config"
+	svcbackend "github.com/flmpst/sysmanager/internal/backend/service"
+	"github.com/flmpst/sysmanager/libsyscore/auth"
+	"github.com/flmpst/sysmanager/libsyscore/transaction"
 	"github.com/godbus/dbus/v5"
 )
 

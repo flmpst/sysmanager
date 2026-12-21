@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	"codeberg.org/flmp/sysmanager/libsyscore/state"
+	"github.com/flmpst/sysmanager/libsyscore/state"
 )
 
 type ActionType string

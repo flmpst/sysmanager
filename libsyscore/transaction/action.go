@@ -1,6 +1,6 @@
 package transaction
 
-import "codeberg.org/flmp/sysmanager/libsyscore/state"
+import "github.com/flmpst/sysmanager/libsyscore/state"
 
 // ActionHandler is the interface each action type implements.
 // Backends create these via Backend.NewAction().

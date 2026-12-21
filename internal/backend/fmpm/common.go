@@ -3,7 +3,7 @@ package fmpm
 import (
 	"encoding/json"
 
-	"codeberg.org/flmp/sysmanager/libsyscore/state"
+	"github.com/flmpst/sysmanager/libsyscore/state"
 )
 
 func jsonUnmarshal(data []byte, v any) error {

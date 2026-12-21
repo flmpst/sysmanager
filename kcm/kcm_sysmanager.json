@@ -18,7 +18,7 @@
         ],
         "Version": "0.5",
         "License": "GPL-3.0-or-later",
-        "Website": "https://codeberg.org/flmp/sysmanager"
+        "Website": "https://github.com/flmpst/sysmanager"
     },
     "X-KDE-System-Settings-Parent-Category": "system-administration",
     "X-KDE-Weight": 50

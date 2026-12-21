@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"codeberg.org/flmp/sysmanager/libsyscore/state"
-	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
+	"github.com/flmpst/sysmanager/libsyscore/state"
+	"github.com/flmpst/sysmanager/libsyscore/transaction"
 )
 
 func newBackend(t *testing.T) *Backend {

@@ -1,9 +1,9 @@
-module codeberg.org/flmp/sysmanager
+module github.com/flmpst/sysmanager
 
 go 1.26.4
 
 require (
-	codeberg.org/flmp/fmpm v2.0.0
+	github.com/flmpst/fmpm v2.0.0
 	github.com/godbus/dbus/v5 v5.2.2
 	modernc.org/sqlite v1.53.0
 )
@@ -29,4 +29,4 @@ require (
 	modernc.org/memory v1.11.0 // indirect
 )
 
-replace codeberg.org/flmp/fmpm => ../fmpm-v2
+replace github.com/flmpst/fmpm => ../fmpm

@@ -3,8 +3,8 @@ package config
 import (
 	"os"
 
-	"codeberg.org/flmp/sysmanager/libsyscore/extension"
-	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
+	"github.com/flmpst/sysmanager/libsyscore/extension"
+	"github.com/flmpst/sysmanager/libsyscore/transaction"
 )
 
 func init() {

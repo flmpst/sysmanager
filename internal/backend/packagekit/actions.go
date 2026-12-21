@@ -3,8 +3,8 @@ package packagekit
 import (
 	"fmt"
 
-	"codeberg.org/flmp/sysmanager/libsyscore/state"
-	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
+	"github.com/flmpst/sysmanager/libsyscore/state"
+	"github.com/flmpst/sysmanager/libsyscore/transaction"
 )
 
 type installAction struct {

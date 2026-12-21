@@ -10,13 +10,13 @@ import (
 	"strings"
 	"syscall"
 
-	"codeberg.org/flmp/sysmanager/internal/daemon"
-	"codeberg.org/flmp/sysmanager/libsyscore/log"
+	"github.com/flmpst/sysmanager/internal/daemon"
+	"github.com/flmpst/sysmanager/libsyscore/log"
 )
 
 const serviceUnit = `[Unit]
 Description=sysmanager daemon — transactional system management
-Documentation=https://codeberg.org/flmp/sysmanager
+Documentation=https://github.com/flmpst/sysmanager
 After=network.target dbus.service
 Wants=network.target dbus.service
 

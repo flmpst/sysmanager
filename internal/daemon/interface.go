@@ -8,14 +8,14 @@ import (
 	"strings"
 	"time"
 
-	"codeberg.org/flmp/sysmanager/internal/backend/boot"
-	"codeberg.org/flmp/sysmanager/internal/backend/container"
-	"codeberg.org/flmp/sysmanager/internal/backend/packagekit"
-	"codeberg.org/flmp/sysmanager/libsyscore/extension"
-	"codeberg.org/flmp/sysmanager/libsyscore/log"
-	"codeberg.org/flmp/sysmanager/libsyscore/restore"
-	"codeberg.org/flmp/sysmanager/libsyscore/state"
-	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
+	"github.com/flmpst/sysmanager/internal/backend/boot"
+	"github.com/flmpst/sysmanager/internal/backend/container"
+	"github.com/flmpst/sysmanager/internal/backend/packagekit"
+	"github.com/flmpst/sysmanager/libsyscore/extension"
+	"github.com/flmpst/sysmanager/libsyscore/log"
+	"github.com/flmpst/sysmanager/libsyscore/restore"
+	"github.com/flmpst/sysmanager/libsyscore/state"
+	"github.com/flmpst/sysmanager/libsyscore/transaction"
 	"github.com/godbus/dbus/v5"
 )
 

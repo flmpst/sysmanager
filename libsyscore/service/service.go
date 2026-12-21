@@ -1,6 +1,6 @@
 package service
 
-import "codeberg.org/flmp/sysmanager/libsyscore/state"
+import "github.com/flmpst/sysmanager/libsyscore/state"
 
 type Backend interface {
 	List() ([]state.ServiceState, error)

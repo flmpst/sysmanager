@@ -10,10 +10,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	fmpmv2 "codeberg.org/flmp/fmpm/pkg/fmpm"
-	"codeberg.org/flmp/sysmanager/libsyscore/log"
-	"codeberg.org/flmp/sysmanager/libsyscore/state"
-	"codeberg.org/flmp/sysmanager/libsyscore/transaction"
+	fmpmv2 "github.com/flmpst/fmpm/pkg/fmpm"
+	"github.com/flmpst/sysmanager/libsyscore/log"
+	"github.com/flmpst/sysmanager/libsyscore/state"
+	"github.com/flmpst/sysmanager/libsyscore/transaction"
 )
 
 const backendName = "fmpm"
@@ -24,7 +24,7 @@ type simRepo struct {
 	Priority int    `json:"priority"`
 }
 
-// Backend integrates sysmanager with FMPM v2 strictly through its public Go SDK (codeberg.org/flmp/fmpm/pkg/fmpm).
+// Backend integrates sysmanager with FMPM v2 strictly through its public Go SDK (github.com/flmpst/fmpm/pkg/fmpm).
 // Zero CGO, zero direct access to fmpm.db.
 type Backend struct {
 	simulate bool

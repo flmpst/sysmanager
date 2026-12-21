@@ -1,6 +1,6 @@
 package hardware
 
-import "codeberg.org/flmp/sysmanager/libsyscore/state"
+import "github.com/flmpst/sysmanager/libsyscore/state"
 
 type Backend interface {
 	Detect() (*state.HardwareState, error)

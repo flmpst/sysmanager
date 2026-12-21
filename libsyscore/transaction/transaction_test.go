@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"codeberg.org/flmp/sysmanager/libsyscore/state"
+	"github.com/flmpst/sysmanager/libsyscore/state"
 )
 
 type mockHandler struct {

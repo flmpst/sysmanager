@@ -1,6 +1,6 @@
 package packagekit
 
-import "codeberg.org/flmp/sysmanager/libsyscore/state"
+import "github.com/flmpst/sysmanager/libsyscore/state"
 
 var commonPackages = []string{
 	"bash", "coreutils", "curl", "diffutils", "findutils",
