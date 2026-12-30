@@ -12,6 +12,11 @@ type Command struct {
 
 var tree = []Command{
 	{
+		Name:        "tui",
+		Description: "Launch YaST2-style interactive system control center",
+		Handler:     handleTUI,
+	},
+	{
 		Name:        "install",
 		Description: "Install a package",
 		Handler:     runSimple("install"),
