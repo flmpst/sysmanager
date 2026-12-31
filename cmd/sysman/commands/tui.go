@@ -29,6 +29,7 @@ type yastApp struct {
 	modules    []yastModule
 	activeMod  string
 	activePane tview.Primitive
+	baseStatus string
 }
 
 func handleTUI(conn *dbus.Conn, obj dbus.BusObject, args []string) {
@@ -59,10 +60,11 @@ func handleTUI(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	y.refreshHeader()
 
 	y.sidebar = tview.NewList().
-		ShowSecondaryText(true).
+		ShowSecondaryText(false).
 		SetHighlightFullLine(true).
-		SetSelectedBackgroundColor(tcell.ColorDarkBlue).
-		SetSelectedTextColor(tcell.ColorYellow)
+		SetMainTextColor(tcell.ColorWhite).
+		SetSelectedBackgroundColor(tcell.ColorTeal).
+		SetSelectedTextColor(tcell.ColorBlack)
 	y.sidebar.SetBorder(true).SetTitle(" YaST Modules ")
 
 	for i, m := range y.modules {
@@ -170,6 +172,11 @@ func handleTUI(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	y.sidebar.SetCurrentItem(initialIdx)
 	y.openModule(initialMod, len(args) > 0)
 
+	y.app.SetBeforeDrawFunc(func(_ tcell.Screen) bool {
+		y.syncFocusVisuals()
+		return false
+	})
+
 	if err := y.app.SetRoot(y.pages, true).Run(); err != nil {
 		Fatal("tui: %v", err)
 	}
@@ -227,7 +234,42 @@ func (y *yastApp) refreshCurrentModule() {
 }
 
 func (y *yastApp) setStatus(msg string) {
-	y.status.SetText(" " + msg)
+	y.baseStatus = msg
+	y.syncFocusVisuals()
+}
+
+type borderStylable interface {
+	SetBorderColor(tcell.Color) *tview.Box
+	SetTitleColor(tcell.Color) *tview.Box
+}
+
+func (y *yastApp) syncFocusVisuals() {
+	focused := y.app.GetFocus()
+	onSidebar := focused == y.sidebar
+
+	if onSidebar {
+		y.sidebar.SetBorderColor(tcell.ColorAqua)
+		y.sidebar.SetTitleColor(tcell.ColorYellow)
+	} else {
+		y.sidebar.SetBorderColor(tcell.ColorGray)
+		y.sidebar.SetTitleColor(tcell.ColorGray)
+	}
+
+	if b, ok := y.activePane.(borderStylable); ok {
+		if !onSidebar && focused == y.activePane {
+			b.SetBorderColor(tcell.ColorAqua)
+			b.SetTitleColor(tcell.ColorYellow)
+		} else {
+			b.SetBorderColor(tcell.ColorGray)
+			b.SetTitleColor(tcell.ColorGray)
+		}
+	}
+
+	badge := "[black:yellow] WORKSPACE [-:-] "
+	if onSidebar {
+		badge = "[black:aqua] SIDEBAR [-:-] "
+	}
+	y.status.SetText(" " + badge + y.baseStatus)
 }
 
 func (y *yastApp) closeOverlay(name string) {
