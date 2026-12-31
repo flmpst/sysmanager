@@ -23,14 +23,24 @@ import (
 const mountPoint = "/mnt"
 
 type sre struct {
-	app      *tview.Application
-	pages    *tview.Pages
-	root     string // mounted real system root ("" until mounted)
-	snapDir  string
-	status   *tview.TextView
+	app     *tview.Application
+	pages   *tview.Pages
+	root    string // mounted real system root ("" until mounted)
+	snapDir string
+	status  *tview.TextView
 }
 
 func main() {
+	for _, arg := range os.Args[1:] {
+		if arg == "--apply-offline" {
+			if err := runHeadlessOfflineUpdate(); err != nil {
+				fmt.Fprintf(os.Stderr, "sre --apply-offline: %v\n", err)
+				os.Exit(1)
+			}
+			return
+		}
+	}
+
 	s := &sre{}
 	s.app = tview.NewApplication()
 	s.pages = tview.NewPages()

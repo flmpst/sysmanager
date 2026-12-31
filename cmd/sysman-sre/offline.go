@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/flmpst/sysmanager/libsyscore/restore"
 	"github.com/gdamore/tcell/v2"
@@ -131,4 +132,85 @@ func (s *sre) applyOfflineUpdate() {
 	b.WriteString("(press Esc to return to menu and select Reboot)")
 	tv.SetText(b.String())
 	s.setStatus("[green]FMPM offline update complete — ready to reboot")
+}
+
+// runHeadlessOfflineUpdate handles `sre --apply-offline` invoked by init-sre
+// when the kernel command line contains `sre.offline`.
+// It scans partitions for a staged /var/lib/fmpm/offline-plan.json, takes a
+// pre-update Btrfs snapshot when available, applies the offline update via
+// `fmpm --root <mnt> apply-offline`, and rolls back automatically on failure.
+func runHeadlessOfflineUpdate() error {
+	parts := scanPartitions()
+	if len(parts) == 0 {
+		return fmt.Errorf("no block partitions detected via blkid")
+	}
+
+	for _, p := range parts {
+		switch p.fs {
+		case "", "swap", "vfat", "iso9660", "squashfs", "crypto_LUKS":
+			continue
+		}
+
+		_ = os.MkdirAll(mountPoint, 0755)
+		_ = syscall.Unmount(mountPoint, 0)
+		if err := syscall.Mount(p.dev, mountPoint, p.fs, 0, ""); err != nil {
+			continue
+		}
+
+		plan := readFMPMOfflinePlan(mountPoint)
+		if plan == nil {
+			_ = syscall.Unmount(mountPoint, 0)
+			continue
+		}
+
+		fmt.Printf("sre: found staged FMPM v2 offline update on %s (%d package(s), impact=%s)\n",
+			p.dev, len(plan.Packages), plan.MaxImpact)
+
+		var snapID string
+		var mgr *restore.Manager
+		if snapDir := findSnapshotsDir(mountPoint); snapDir != "" {
+			fmt.Printf("sre: creating pre-update Btrfs snapshot in %s...\n", snapDir)
+			mgr = restore.NewRecoveryManager(snapDir)
+			mgr.SetRootPrefix(mountPoint)
+			snap, err := mgr.CreateAuto("/", fmt.Sprintf("sre: pre-offline-update (%d pkgs)", len(plan.Packages)))
+			if err != nil {
+				_ = syscall.Unmount(mountPoint, 0)
+				return fmt.Errorf("pre-update snapshot failed: %w", err)
+			}
+			snapID = snap.ID
+			fmt.Printf("sre: snapshot created: %s\n", snapID)
+		}
+
+		var cmd *exec.Cmd
+		if _, err := exec.LookPath("fmpm"); err == nil {
+			cmd = exec.Command("fmpm", "--root", mountPoint, "apply-offline")
+		} else {
+			cmd = exec.Command("chroot", mountPoint, "fmpm", "apply-offline")
+		}
+		out, err := cmd.CombinedOutput()
+		if len(out) > 0 {
+			fmt.Print(string(out))
+		}
+
+		if err != nil {
+			if snapID != "" && mgr != nil {
+				fmt.Fprintf(os.Stderr, "sre: offline update failed (%v); rolling back to %s...\n", err, snapID)
+				if rbErr := mgr.Rollback(snapID); rbErr != nil {
+					fmt.Fprintf(os.Stderr, "sre: rollback failed: %v\n", rbErr)
+				} else {
+					fmt.Fprintf(os.Stderr, "sre: rolled back cleanly to %s\n", snapID)
+				}
+			}
+			syscall.Sync()
+			_ = syscall.Unmount(mountPoint, 0)
+			return fmt.Errorf("fmpm apply-offline failed: %w", err)
+		}
+
+		syscall.Sync()
+		_ = syscall.Unmount(mountPoint, 0)
+		fmt.Println("sre: offline update applied cleanly")
+		return nil
+	}
+
+	return fmt.Errorf("no partition with a pending /var/lib/fmpm/offline-plan.json found")
 }
