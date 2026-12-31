@@ -95,11 +95,18 @@ func validateTimezone(tz string) error {
 	if tz == "" {
 		return fmt.Errorf("config: timezone is empty")
 	}
-	if strings.Contains(tz, "..") || strings.ContainsAny(tz, "/\\") {
+	if strings.Contains(tz, "..") || strings.ContainsRune(tz, '\\') ||
+		strings.HasPrefix(tz, "/") || strings.HasSuffix(tz, "/") || strings.Contains(tz, "//") {
 		return fmt.Errorf("config: invalid timezone path: %q", tz)
 	}
-	if !strings.Contains(tz, "/") {
-		return fmt.Errorf("config: timezone must be in Area/Location format: %q", tz)
+	for _, r := range tz {
+		if !((r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
+			r == '/' || r == '_' || r == '-' || r == '+') {
+			return fmt.Errorf("config: timezone contains invalid character %q: %q", r, tz)
+		}
+	}
+	if tz != "UTC" && !strings.Contains(tz, "/") {
+		return fmt.Errorf("config: timezone must be UTC or in Area/Location format: %q", tz)
 	}
 	return nil
 }
