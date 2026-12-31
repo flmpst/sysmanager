@@ -6,6 +6,7 @@ Rectangle {
     id: root
     property var dbus: null
     property var tx: null
+    property var allTimezones: []
 
     color: "#12141a"
 
@@ -18,7 +19,14 @@ Rectangle {
 
     function refresh() {
         hostnameField.text = readFirstLine("/etc/hostname")
-        timezoneField.text = readFirstLine("/etc/timezone")
+        if (allTimezones.length === 0 && dbus) {
+            allTimezones = dbus.availableTimezones()
+            timezoneCombo.model = allTimezones
+        }
+        var curTz = readFirstLine("/etc/timezone")
+        var tzIdx = allTimezones.indexOf(curTz)
+        if (tzIdx >= 0) timezoneCombo.currentIndex = tzIdx
+        else timezoneCombo.editText = curTz
         localeField.text = readFirstLine("/etc/locale.conf")
         keymapField.text = readFirstLine("/etc/vconsole.conf")
     }
@@ -59,8 +67,13 @@ Rectangle {
             Button { text: "预览并应用"; onClicked: applySemantic("set_hostname", hostnameField.text) }
 
             Label { text: "时区 (Timezone)"; color: "#cfd6e3" }
-            TextField { id: timezoneField; Layout.fillWidth: true; placeholderText: "Asia/Shanghai" }
-            Button { text: "预览并应用"; onClicked: applySemantic("set_timezone", timezoneField.text) }
+            ComboBox {
+                id: timezoneCombo
+                Layout.fillWidth: true
+                editable: true
+                model: root.allTimezones
+            }
+            Button { text: "预览并应用"; onClicked: applySemantic("set_timezone", timezoneCombo.editText) }
 
             Label { text: "系统语言 (Locale)"; color: "#cfd6e3" }
             TextField { id: localeField; Layout.fillWidth: true; placeholderText: "en_US.UTF-8" }

@@ -3,6 +3,8 @@
 #include <QDBusMessage>
 #include <QDBusReply>
 #include <QDBusError>
+#include <QDirIterator>
+#include <QSet>
 
 namespace SysMgr {
 
@@ -165,6 +167,48 @@ void DBusClient::cancelTransaction(const QString &txId)
 {
     if (!m_iface) return;
     m_iface->call(QStringLiteral("CancelTransaction"), txId);
+}
+
+
+QStringList DBusClient::availableTimezones() const
+{
+    const QString zoneDir = QStringLiteral("/usr/share/zoneinfo");
+    const QSet<QString> skipTop = {
+        QStringLiteral("posix"), QStringLiteral("right"),
+        QStringLiteral("SystemV"), QStringLiteral("Etc")
+    };
+    QSet<QString> seen;
+    seen.insert(QStringLiteral("UTC"));
+
+    QDirIterator it(zoneDir, QDir::Files, QDirIterator::Subdirectories);
+    const int prefixLen = zoneDir.size() + 1;
+    while (it.hasNext()) {
+        const QString full = it.next();
+        const QString rel = full.mid(prefixLen);
+        const int slash = rel.indexOf(QLatin1Char('/'));
+        if (slash <= 0)
+            continue;
+        if (skipTop.contains(rel.left(slash)))
+            continue;
+        if (rel.endsWith(QStringLiteral(".tab")) || rel.endsWith(QStringLiteral(".zi")))
+            continue;
+        seen.insert(rel);
+    }
+
+    if (seen.size() <= 1) {
+        const QStringList fallback = {
+            QStringLiteral("Asia/Shanghai"), QStringLiteral("Asia/Tokyo"),
+            QStringLiteral("Asia/Singapore"), QStringLiteral("Asia/Hong_Kong"),
+            QStringLiteral("Europe/London"), QStringLiteral("Europe/Berlin"),
+            QStringLiteral("America/New_York"), QStringLiteral("America/Los_Angeles")
+        };
+        for (const QString &z : fallback)
+            seen.insert(z);
+    }
+
+    QStringList out = seen.values();
+    out.sort();
+    return out;
 }
 
 } // namespace SysMgr
