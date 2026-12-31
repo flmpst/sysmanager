@@ -1,26 +1,19 @@
 #include "libsysmgr/dbusclient.h"
 #include <QDBusConnection>
+#include <QDBusMessage>
 #include <QDBusReply>
 #include <QDBusError>
 
 namespace SysMgr {
 
-static const QString s_service  = QStringLiteral("org.flmp.SysManager");
-static const QString s_path     = QStringLiteral("/org/flmp/SysManager");
-static const QString s_iface    = QStringLiteral("org.flmp.SysManager");
+static const QString s_service = QStringLiteral("org.flmp.SysManager");
+static const QString s_path    = QStringLiteral("/org/flmp/SysManager");
+static const QString s_iface   = QStringLiteral("org.flmp.SysManager");
 
-DBusClient::DBusClient(QObject *parent) : QObject(parent) {}
-
-bool DBusClient::connected() const { return m_connected; }
-
-void DBusClient::connectToDaemon()
+static bool busHasOwner(const QDBusConnection &bus)
 {
-    auto bus = QDBusConnection::sessionBus();
-    if (!bus.isConnected()) {
-        emit errorOccurred(QStringLiteral("No session bus available"));
-        return;
-    }
-
+    if (!bus.isConnected())
+        return false;
     QDBusMessage msg = QDBusMessage::createMethodCall(
         QStringLiteral("org.freedesktop.DBus"),
         QStringLiteral("/org/freedesktop/DBus"),
@@ -28,15 +21,40 @@ void DBusClient::connectToDaemon()
         QStringLiteral("NameHasOwner"));
     msg << s_service;
     QDBusReply<bool> reply = bus.call(msg);
-    if (!reply.isValid() || !reply.value()) {
-        emit errorOccurred(QStringLiteral("Daemon not running (org.flmp.SysManager)"));
-        if (m_connected) { m_connected = false; emit connectedChanged(); }
-        return;
+    return reply.isValid() && reply.value();
+}
+
+DBusClient::DBusClient(QObject *parent) : QObject(parent) {}
+
+bool DBusClient::connected() const { return m_connected; }
+
+void DBusClient::connectToDaemon()
+{
+    if (m_iface) {
+        m_iface->deleteLater();
+        m_iface = nullptr;
     }
 
-    m_iface = new QDBusInterface(s_service, s_path, s_iface, bus, this);
-    m_connected = true;
-    emit connectedChanged();
+    QDBusConnection chosen = QDBusConnection::sessionBus();
+    if (!busHasOwner(chosen)) {
+        QDBusConnection sysBus = QDBusConnection::systemBus();
+        if (busHasOwner(sysBus)) {
+            chosen = sysBus;
+        } else {
+            emit errorOccurred(QStringLiteral("Daemon not running (org.flmp.SysManager)"));
+            if (m_connected) {
+                m_connected = false;
+                emit connectedChanged();
+            }
+            return;
+        }
+    }
+
+    m_iface = new QDBusInterface(s_service, s_path, s_iface, chosen, this);
+    if (!m_connected) {
+        m_connected = true;
+        emit connectedChanged();
+    }
 }
 
 void DBusClient::refreshStatus()
@@ -57,6 +75,41 @@ void DBusClient::refreshServices()
         emit servicesReceived(reply.value());
     else
         emit errorOccurred(QStringLiteral("ListServices: ") + reply.error().message());
+}
+
+QString DBusClient::callMethod(const QString &method)
+{
+    return callMethodArgs(method, {});
+}
+
+QString DBusClient::callMethodArgs(const QString &method, const QVariantList &args)
+{
+    if (!m_iface) {
+        emit errorOccurred(method + QStringLiteral(": not connected"));
+        return {};
+    }
+    QDBusMessage reply = m_iface->callWithArgumentList(QDBus::Block, method, args);
+    if (reply.type() == QDBusMessage::ErrorMessage) {
+        emit errorOccurred(method + QStringLiteral(": ") + reply.errorMessage());
+        return {};
+    }
+    if (reply.arguments().isEmpty())
+        return {};
+    return reply.arguments().first().toString();
+}
+
+bool DBusClient::callVoid(const QString &method, const QVariantList &args)
+{
+    if (!m_iface) {
+        emit errorOccurred(method + QStringLiteral(": not connected"));
+        return false;
+    }
+    QDBusMessage reply = m_iface->callWithArgumentList(QDBus::Block, method, args);
+    if (reply.type() == QDBusMessage::ErrorMessage) {
+        emit errorOccurred(method + QStringLiteral(": ") + reply.errorMessage());
+        return false;
+    }
+    return true;
 }
 
 QString DBusClient::beginTransaction()

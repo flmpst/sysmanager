@@ -1,6 +1,7 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QQuickStyle>
 #include <QDir>
 
 #include "libsysmgr/dbusclient.h"
@@ -12,7 +13,12 @@ int main(int argc, char *argv[])
 {
     QGuiApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("SysManager"));
-    app.setApplicationVersion(QStringLiteral("0.5"));
+    app.setOrganizationName(QStringLiteral("FlmpLinux"));
+    app.setApplicationVersion(QStringLiteral("0.6"));
+
+    if (qEnvironmentVariableIsEmpty("QT_QUICK_CONTROLS_STYLE")) {
+        QQuickStyle::setStyle(QStringLiteral("Fusion"));
+    }
 
     qmlRegisterType<SysMgr::DBusClient>("SysMgr", 1, 0, "DBusClient");
     qmlRegisterType<SysMgr::ServiceModel>("SysMgr", 1, 0, "ServiceModel");
@@ -21,9 +27,13 @@ int main(int argc, char *argv[])
 
     QQmlApplicationEngine engine;
 
-    // Make shared QML components importable via "SysMgr" module
-    QString qmlDir = QStringLiteral(LIBSYMGR_QML_DIR);
-    engine.addImportPath(qmlDir);
+    // Support both installed QML path and build-tree path
+    const QString installedQml = QStringLiteral(LIBSYMGR_INSTALLED_QML_DIR);
+    if (QDir(installedQml).exists())
+        engine.addImportPath(installedQml);
+    const QString devQml = QStringLiteral(LIBSYMGR_QML_DIR);
+    if (QDir(devQml).exists())
+        engine.addImportPath(devQml);
 
     engine.load(QUrl(QStringLiteral("qrc:/Shell.qml")));
     if (engine.rootObjects().isEmpty())
