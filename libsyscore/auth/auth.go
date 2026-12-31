@@ -126,18 +126,10 @@ func (p *PolkitAuthorizer) Authorize(sender dbus.Sender, act Action) *Result {
 		return &Result{Allowed: false, Reason: "cannot identify caller"}
 	}
 
-	// resolve sender unique name → unix uid
-	var uid uint32
-	err := p.conn.BusObject().Call("org.freedesktop.DBus.GetConnectionUnixUser", 0, string(sender)).Store(&uid)
-	if err != nil {
-		log.Warn("polkit: resolve sender uid failed", "sender", sender, "err", err)
-		return &Result{Allowed: false, Reason: fmt.Sprintf("cannot resolve caller uid: %v", err)}
-	}
-
 	subject := polkitSubject{
-		Kind: "unix-user",
+		Kind: "system-bus-name",
 		Details: map[string]dbus.Variant{
-			"uid": dbus.MakeVariant(uid),
+			"name": dbus.MakeVariant(string(sender)),
 		},
 	}
 	details := map[string]string{}
