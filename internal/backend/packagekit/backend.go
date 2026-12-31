@@ -238,7 +238,7 @@ func (b *Backend) PackageDetails(name string) (*PackageDetails, error) {
 		out.Group = "system"
 		return out, nil
 	}
-	pkgs, err := resolveTx("Resolve", "", []string{name}, uint32(0))
+	pkgs, err := resolveTx("Resolve", pkFilterNone, []string{name})
 	if err != nil || len(pkgs) == 0 {
 		return out, nil
 	}
