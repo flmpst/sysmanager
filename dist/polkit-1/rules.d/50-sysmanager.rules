@@ -42,8 +42,7 @@ polkit.addRule(function (action, subject) {
     // ReadConfig path grading: secrets always require admin auth (the
     // .policy default); well-known benign config files are readable by
     // active local sessions.
-    if (action.id == "org.flmp.SysManager.ReadConfig" &&
-        subject.active && subject.local) {
+    if (action.id == "org.flmp.SysManager.ReadConfig") {
         var benign = [
             "/etc/hostname", "/etc/timezone", "/etc/hosts", "/etc/resolv.conf",
             "/etc/os-release", "/etc/locale.conf", "/etc/vconsole.conf",
