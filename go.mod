@@ -3,7 +3,7 @@ module github.com/flmpst/sysmanager
 go 1.26.4
 
 require (
-	github.com/flmpst/fmpm v2.0.0
+	github.com/flmpst/fmpm v0.0.0-20261229141653-24f463a0e59d
 	github.com/godbus/dbus/v5 v5.2.2
 	modernc.org/sqlite v1.53.0
 )
