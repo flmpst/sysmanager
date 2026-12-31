@@ -30,6 +30,7 @@ type yastApp struct {
 	activeMod  string
 	activePane tview.Primitive
 	baseStatus string
+	onSidebar  bool
 }
 
 func handleTUI(conn *dbus.Conn, obj dbus.BusObject, args []string) {
@@ -66,6 +67,8 @@ func handleTUI(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 		SetSelectedBackgroundColor(tcell.ColorTeal).
 		SetSelectedTextColor(tcell.ColorBlack)
 	y.sidebar.SetBorder(true).SetTitle(" YaST Modules ")
+	y.sidebar.SetFocusFunc(func() { y.applyFocusVisuals(true) })
+	y.sidebar.SetBlurFunc(func() { y.applyFocusVisuals(false) })
 
 	for i, m := range y.modules {
 		idx := i
@@ -184,11 +187,6 @@ func handleTUI(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 	y.sidebar.SetCurrentItem(initialIdx)
 	y.openModule(initialMod, len(args) > 0)
 
-	y.app.SetBeforeDrawFunc(func(_ tcell.Screen) bool {
-		y.syncFocusVisuals()
-		return false
-	})
-
 	if err := y.app.SetRoot(y.pages, true).Run(); err != nil {
 		Fatal("tui: %v", err)
 	}
@@ -228,6 +226,7 @@ func (y *yastApp) openModule(id string, focusRight bool) {
 		y.content.Clear()
 		y.content.AddItem(view, 0, 1, true)
 		y.activePane = focusTarget
+		y.applyFocusVisuals(!focusRight)
 		if hint != "" {
 			y.setStatus(hint)
 		}
@@ -247,7 +246,7 @@ func (y *yastApp) refreshCurrentModule() {
 
 func (y *yastApp) setStatus(msg string) {
 	y.baseStatus = msg
-	y.syncFocusVisuals()
+	y.applyFocusVisuals(y.onSidebar)
 }
 
 type borderStylable interface {
@@ -255,9 +254,8 @@ type borderStylable interface {
 	SetTitleColor(tcell.Color) *tview.Box
 }
 
-func (y *yastApp) syncFocusVisuals() {
-	focused := y.app.GetFocus()
-	onSidebar := focused == y.sidebar
+func (y *yastApp) applyFocusVisuals(onSidebar bool) {
+	y.onSidebar = onSidebar
 
 	if onSidebar {
 		y.sidebar.SetBorderColor(tcell.ColorAqua)
