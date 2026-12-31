@@ -650,11 +650,26 @@ func renderServicesModule(y *yastApp) (tview.Primitive, tview.Primitive, string)
 		return ev
 	})
 
+	actionBar := makeActionBar(
+		actionBtn{"Enable (e)", func() { toggleEnable("enable") }},
+		actionBtn{"Disable (d)", func() { toggleEnable("disable") }},
+		actionBtn{"DaemonReload (l)", func() {
+			if err := dbusCall(y.obj, "DaemonReload").Store(); err != nil {
+				y.showMessageModal("DaemonReload Failed", err.Error())
+			} else {
+				y.setStatus("[green]systemd daemon-reload completed.[white]")
+				y.refreshCurrentModule()
+			}
+		}},
+		actionBtn{"+ New Unit (n)", func() { y.openCreateServiceForm() }},
+	)
+
 	layout := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(filterInput, 1, 0, false).
-		AddItem(tbl, 0, 1, true)
+		AddItem(tbl, 0, 1, true).
+		AddItem(actionBar, 1, 0, false)
 
-	return layout, tbl, "[yellow]Services:[white] / Filter | Enter Toggle | e Enable | d Disable | l DaemonReload | n New Unit"
+	return layout, tbl, "[yellow]Services:[white] Click row/buttons or use / Filter | Enter Toggle | e Enable | d Disable | l Reload | n New"
 }
 
 func (y *yastApp) openCreateServiceForm() {
@@ -980,12 +995,48 @@ func renderSoftwareModule(y *yastApp) (tview.Primitive, tview.Primitive, string)
 		return ev
 	})
 
+	actionBar := makeActionBar(
+		actionBtn{"Installed (1)", func() { mode = "installed"; populate(filterInput.GetText()); y.app.SetFocus(tbl) }},
+		actionBtn{"Updates (2)", func() { mode = "updates"; populate(""); y.app.SetFocus(tbl) }},
+		actionBtn{"Search (3)", func() { mode = "search"; populate(""); y.app.SetFocus(filterInput) }},
+		actionBtn{"+ Install (i)", func() {
+			row, _ := tbl.GetSelection()
+			if mode == "search" && row > 0 && row-1 < len(searchResults) {
+				pkg := searchResults[row-1].Name
+				y.runTxModal("Install "+pkg, "tui: install "+pkg, []actionDef{{Type: "install", Target: pkg, Params: "{}"}}, y.refreshCurrentModule)
+				return
+			}
+			var pkg string
+			form := tview.NewForm()
+			form.AddInputField("Package Name", "", 36, nil, func(t string) { pkg = t })
+			form.AddButton("Preview & Install", func() {
+				p := strings.TrimSpace(pkg)
+				if p == "" {
+					return
+				}
+				y.closeOverlay("form")
+				y.runTxModal("Install "+p, "tui: install "+p, []actionDef{{Type: "install", Target: p, Params: "{}"}}, y.refreshCurrentModule)
+			})
+			form.AddButton("Cancel", func() { y.closeOverlay("form") })
+			y.showFormModal("Install Package", form, 60, 10)
+		}},
+		actionBtn{"- Remove (x)", func() {
+			row, _ := tbl.GetSelection()
+			if mode == "installed" && row > 0 && row-1 < len(filteredInst) {
+				pkg := filteredInst[row-1].Name
+				y.runTxModal("Remove "+pkg, "tui: remove "+pkg, []actionDef{{Type: "remove", Target: pkg, Params: "{}"}}, y.refreshCurrentModule)
+			}
+		}},
+		actionBtn{"Update All (u)", func() { applyUpdates(false) }},
+	)
+
 	layout := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(banner, 1, 0, false).
 		AddItem(filterInput, 1, 0, false).
-		AddItem(tbl, 0, 1, true)
+		AddItem(tbl, 0, 1, true).
+		AddItem(actionBar, 1, 0, false)
 
-	return layout, tbl, "[yellow]Software:[white] 1 Installed | 2 Updates | 3 Search | / Filter | Enter Info | i Install | x Remove | u Update All | S Security Only"
+	return layout, tbl, "[yellow]Software:[white] Click tabs/buttons or 1/2/3 Switch | / Filter | Enter Info | i Install | x Remove | u Update"
 }
 
 // --- 5. Repositories ---
@@ -1067,7 +1118,21 @@ func renderReposModule(y *yastApp) (tview.Primitive, tview.Primitive, string) {
 		return ev
 	})
 
-	return tbl, tbl, "[yellow]Repositories:[white] a Add Repo | d Remove Selected | s Sync All"
+	repoBar := makeActionBar(
+		actionBtn{"+ Add Repo (a)", func() {
+			tbl.InputHandler()(tcell.NewEventKey(tcell.KeyRune, 'a', tcell.ModNone), func(p tview.Primitive) { y.app.SetFocus(p) })
+		}},
+		actionBtn{"- Remove (d)", func() {
+			tbl.InputHandler()(tcell.NewEventKey(tcell.KeyRune, 'd', tcell.ModNone), func(p tview.Primitive) { y.app.SetFocus(p) })
+		}},
+		actionBtn{"Sync All (s)", func() {
+			tbl.InputHandler()(tcell.NewEventKey(tcell.KeyRune, 's', tcell.ModNone), func(p tview.Primitive) { y.app.SetFocus(p) })
+		}},
+	)
+	layout := tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(tbl, 0, 1, true).
+		AddItem(repoBar, 1, 0, false)
+	return layout, tbl, "[yellow]Repositories:[white] Click buttons or a Add Repo | d Remove Selected | s Sync All"
 }
 
 // --- 6. Bootloader (systemd-boot) ---
@@ -1145,7 +1210,14 @@ func renderBootModule(y *yastApp) (tview.Primitive, tview.Primitive, string) {
 		return ev
 	})
 
-	return tbl, tbl, "[yellow]Bootloader:[white] Enter / d Set Default | o Boot Once Next Reboot"
+	bootBar := makeActionBar(
+		actionBtn{"Set Default (d)", func() { setBoot(false) }},
+		actionBtn{"Boot Once (o)", func() { setBoot(true) }},
+	)
+	layout := tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(tbl, 0, 1, true).
+		AddItem(bootBar, 1, 0, false)
+	return layout, tbl, "[yellow]Bootloader:[white] Click buttons or Enter/d Set Default | o Boot Once Next Reboot"
 }
 
 // --- 7. Network ---
@@ -1213,11 +1285,20 @@ func renderNetworkModule(y *yastApp) (tview.Primitive, tview.Primitive, string) 
 		return ev
 	})
 
+	netBar := makeActionBar(
+		actionBtn{"Toggle Wi-Fi (w)", func() {
+			tbl.InputHandler()(tcell.NewEventKey(tcell.KeyRune, 'w', tcell.ModNone), func(p tview.Primitive) { y.app.SetFocus(p) })
+		}},
+		actionBtn{"Scan Wi-Fi (s)", func() {
+			tbl.InputHandler()(tcell.NewEventKey(tcell.KeyRune, 's', tcell.ModNone), func(p tview.Primitive) { y.app.SetFocus(p) })
+		}},
+	)
 	layout := tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(banner, 1, 0, false).
-		AddItem(tbl, 0, 1, true)
+		AddItem(tbl, 0, 1, true).
+		AddItem(netBar, 1, 0, false)
 
-	return layout, tbl, "[yellow]Network:[white] w Toggle Wi-Fi | s Scan Wi-Fi | F5 Refresh"
+	return layout, tbl, "[yellow]Network:[white] Click buttons or w Toggle Wi-Fi | s Scan Wi-Fi | F5 Refresh"
 }
 
 // --- 8. Snapshots (Btrfs) ---
@@ -1350,7 +1431,22 @@ func renderSnapshotsModule(y *yastApp) (tview.Primitive, tview.Primitive, string
 		return ev
 	})
 
-	return tbl, tbl, "[yellow]Snapshots:[white] c Create | Enter/i Info | r Rollback | d Delete"
+	snapBar := makeActionBar(
+		actionBtn{"+ Create (c)", func() {
+			tbl.InputHandler()(tcell.NewEventKey(tcell.KeyRune, 'c', tcell.ModNone), func(p tview.Primitive) { y.app.SetFocus(p) })
+		}},
+		actionBtn{"Info (i)", func() { inspectSnap() }},
+		actionBtn{"Rollback (r)", func() {
+			tbl.InputHandler()(tcell.NewEventKey(tcell.KeyRune, 'r', tcell.ModNone), func(p tview.Primitive) { y.app.SetFocus(p) })
+		}},
+		actionBtn{"- Delete (d)", func() {
+			tbl.InputHandler()(tcell.NewEventKey(tcell.KeyRune, 'd', tcell.ModNone), func(p tview.Primitive) { y.app.SetFocus(p) })
+		}},
+	)
+	layout := tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(tbl, 0, 1, true).
+		AddItem(snapBar, 1, 0, false)
+	return layout, tbl, "[yellow]Snapshots:[white] Click buttons or c Create | Enter/i Info | r Rollback | d Delete"
 }
 
 // --- 9. Transactions & Audit Log ---
@@ -1491,5 +1587,20 @@ func renderHistoryModule(y *yastApp) (tview.Primitive, tview.Primitive, string) 
 		return ev
 	})
 
-	return tbl, tbl, "[yellow]Transactions:[white] Enter/d Diff | i Raw JSON | r Rollback Committed | p Purge History"
+	txBar := makeActionBar(
+		actionBtn{"View Diff (d)", func() { showDiff() }},
+		actionBtn{"Raw JSON (i)", func() {
+			tbl.InputHandler()(tcell.NewEventKey(tcell.KeyRune, 'i', tcell.ModNone), func(p tview.Primitive) { y.app.SetFocus(p) })
+		}},
+		actionBtn{"Rollback (r)", func() {
+			tbl.InputHandler()(tcell.NewEventKey(tcell.KeyRune, 'r', tcell.ModNone), func(p tview.Primitive) { y.app.SetFocus(p) })
+		}},
+		actionBtn{"Purge Old (p)", func() {
+			tbl.InputHandler()(tcell.NewEventKey(tcell.KeyRune, 'p', tcell.ModNone), func(p tview.Primitive) { y.app.SetFocus(p) })
+		}},
+	)
+	layout := tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(tbl, 0, 1, true).
+		AddItem(txBar, 1, 0, false)
+	return layout, tbl, "[yellow]Transactions:[white] Click buttons or Enter/d Diff | i Raw JSON | r Rollback | p Purge"
 }

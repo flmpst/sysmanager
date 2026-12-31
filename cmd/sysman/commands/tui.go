@@ -92,8 +92,20 @@ func handleTUI(conn *dbus.Conn, obj dbus.BusObject, args []string) {
 		AddItem(y.sidebar, 28, 0, true).
 		AddItem(y.content, 0, 1, false)
 
+	helpBtn := makeTopButton("F1 Help", func() { y.showHelpModal() })
+	refreshBtn := makeTopButton("F5 Refresh", func() { y.refreshCurrentModule() })
+	quitBtn := makeTopButton("q Quit", func() { y.app.Stop() })
+
+	topBar := tview.NewFlex().SetDirection(tview.FlexColumn).
+		AddItem(y.header, 0, 1, false).
+		AddItem(helpBtn, 11, 0, false).
+		AddItem(nil, 1, 0, false).
+		AddItem(refreshBtn, 14, 0, false).
+		AddItem(nil, 1, 0, false).
+		AddItem(quitBtn, 10, 0, false)
+
 	root := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(y.header, 1, 0, false).
+		AddItem(topBar, 1, 0, false).
 		AddItem(body, 0, 1, true).
 		AddItem(y.status, 1, 0, false)
 
@@ -202,7 +214,7 @@ func (y *yastApp) refreshHeader() {
 	if kernel != "" {
 		right = " | Kernel " + tview.Escape(kernel)
 	}
-	y.header.SetText(fmt.Sprintf(" [yellow::b]FlmpLinux SysManager Control Center[::-] [white]— %s%s  [aqua][F1 Help | Tab Switch | F5 Refresh | q/F10 Quit][white]",
+	y.header.SetText(fmt.Sprintf(" [yellow::b]FlmpLinux SysManager Control Center[::-] [white]— %s%s",
 		tview.Escape(host), right))
 }
 
@@ -256,7 +268,7 @@ func (y *yastApp) syncFocusVisuals() {
 	}
 
 	if b, ok := y.activePane.(borderStylable); ok {
-		if !onSidebar && focused == y.activePane {
+		if !onSidebar {
 			b.SetBorderColor(tcell.ColorAqua)
 			b.SetTitleColor(tcell.ColorYellow)
 		} else {
@@ -366,4 +378,38 @@ func (y *yastApp) showHelpModal() {
 		"    sysman tui services | software | config | boot | network | snapshots",
 	}, "\n")
 	y.showTextModal("Help & Keybindings", helpText)
+}
+
+type actionBtn struct {
+	Label   string
+	OnClick func()
+}
+
+func makeTopButton(label string, onClick func()) *tview.Button {
+	btn := tview.NewButton(" " + label + " ")
+	btn.SetBackgroundColor(tcell.ColorDarkBlue)
+	btn.SetLabelColor(tcell.ColorYellow)
+	btn.SetBackgroundColorActivated(tcell.ColorTeal)
+	btn.SetLabelColorActivated(tcell.ColorBlack)
+	btn.SetSelectedFunc(onClick)
+	return btn
+}
+
+func makeActionBar(buttons ...actionBtn) *tview.Flex {
+	bar := tview.NewFlex().SetDirection(tview.FlexColumn)
+	for i, b := range buttons {
+		if i > 0 {
+			bar.AddItem(nil, 1, 0, false)
+		}
+		fn := b.OnClick
+		btn := tview.NewButton(" " + b.Label + " ")
+		btn.SetBackgroundColor(tcell.ColorDarkBlue)
+		btn.SetLabelColor(tcell.ColorWhite)
+		btn.SetBackgroundColorActivated(tcell.ColorTeal)
+		btn.SetLabelColorActivated(tcell.ColorBlack)
+		btn.SetSelectedFunc(fn)
+		bar.AddItem(btn, len(b.Label)+4, 0, false)
+	}
+	bar.AddItem(nil, 0, 1, false)
+	return bar
 }
