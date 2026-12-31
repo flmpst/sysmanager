@@ -11,11 +11,16 @@ class DBusClient;
 class TxHelper : public QObject
 {
     Q_OBJECT
+    Q_PROPERTY(SysMgr::DBusClient *client READ client WRITE setClient NOTIFY clientChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY errorChanged)
 
 public:
+    explicit TxHelper(QObject *parent = nullptr);
     explicit TxHelper(DBusClient *client, QObject *parent = nullptr);
+
+    DBusClient *client() const { return m_client; }
+    void setClient(DBusClient *client);
 
     bool busy() const { return m_busy; }
     QString lastError() const { return m_lastError; }
@@ -28,6 +33,7 @@ public:
     Q_INVOKABLE void cancel();
 
 signals:
+    void clientChanged();
     void busyChanged();
     void errorChanged();
     void previewReady(const QString &diffJson);

@@ -1,6 +1,6 @@
-import QtQuick 2.15
-import QtQuick.Controls 2.15
-import QtQuick.Layouts 1.15
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
 import SysMgr 1.0
 
 Rectangle {
@@ -8,18 +8,19 @@ Rectangle {
     property var dbus: null
     property var tx: null
 
-    color: "#f5f5f5"
+    color: "#12141a"
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: 16
-        spacing: 8
+        anchors.margins: 20
+        spacing: 12
 
         RowLayout {
             Layout.fillWidth: true
 
             Label {
-                text: "Services"
+                text: "系统服务 (systemd)"
+                color: "#eceff4"
                 font.pixelSize: 22
                 font.bold: true
             }
@@ -28,42 +29,39 @@ Rectangle {
 
             TextField {
                 id: searchField
-                placeholderText: "Filter services..."
-                Layout.minimumWidth: 200
-                onTextChanged: serviceModel.filterText = text
+                placeholderText: "过滤服务名称或描述..."
+                Layout.minimumWidth: 240
+                onTextChanged: if (serviceModel) serviceModel.filterText = text
             }
 
             Button {
-                text: "Refresh"
-                onClicked: dbus.refreshServices()
+                text: "Reload"
+                onClicked: if (dbus) { dbus.callVoid("DaemonReload"); dbus.refreshServices() }
+            }
+
+            Button {
+                text: "刷新"
+                onClicked: if (dbus) dbus.refreshServices()
             }
         }
 
-        // Table header
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.leftMargin: 8
-            spacing: 8
-
-            Text { text: "Name"; width: 160; font.bold: true }
-            Text { text: "Status"; width: 60; font.bold: true }
-            Text { text: "Boot"; width: 60; font.bold: true }
-            Text { text: "Description"; Layout.fillWidth: true; font.bold: true }
-        }
-
         Rectangle {
-            color: "#fff"
+            color: "#161922"
+            border.color: "#252a38"
+            border.width: 1
+            radius: 8
             Layout.fillWidth: true
             Layout.fillHeight: true
 
             ScrollView {
                 anchors.fill: parent
+                anchors.margins: 6
                 clip: true
 
                 ListView {
                     id: serviceListView
                     model: serviceModel
-                    spacing: 1
+                    spacing: 4
 
                     delegate: ServiceRow {
                         width: serviceListView.width
@@ -73,10 +71,8 @@ Rectangle {
                         svcMasked: masked
                         svcDescription: description
 
-                        onStartRequested: runAction("start", name)
-                        onStopRequested: runAction("stop", name)
-                        onEnableRequested: runAction("enable", name)
-                        onDisableRequested: runAction("disable", name)
+                        onEnableRequested: (n) => runAction("enable", n)
+                        onDisableRequested: (n) => runAction("disable", n)
                     }
                 }
             }
@@ -84,8 +80,9 @@ Rectangle {
     }
 
     function runAction(type, name) {
+        if (!tx) return
         tx.begin()
-        tx.addAction(type, name)
+        tx.addAction(type, name, "{}")
         tx.preview()
     }
 }
