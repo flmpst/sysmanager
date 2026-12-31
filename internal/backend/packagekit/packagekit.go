@@ -14,13 +14,46 @@ const (
 	pkPath    = "/org/freedesktop/PackageKit"
 	pkIface   = "org.freedesktop.PackageKit"
 	pkTxIface = "org.freedesktop.PackageKit.Transaction"
-	pkFilter  = "org.freedesktop.PackageKit.Filter"
+
+	// PackageKit 1.x bitfield filter flags (PkFilterEnum).
+	pkFilterNone      uint64 = 0
+	pkFilterInstalled uint64 = 1 << 2
 )
 
 func connect() (*dbus.Conn, error) {
 	return dbus.ConnectSystemBus()
 }
 
+// createTransaction opens a new PackageKit 1.x Transaction object via
+// org.freedesktop.PackageKit.CreateTransaction.
+func createTransaction(conn *dbus.Conn) (dbus.ObjectPath, error) {
+	var txPath dbus.ObjectPath
+	call := conn.Object(pkBusName, pkPath).Call(pkIface+".CreateTransaction", 0)
+	if call.Err != nil {
+		return "", fmt.Errorf("packagekit CreateTransaction: %w", call.Err)
+	}
+	if err := call.Store(&txPath); err != nil {
+		return "", fmt.Errorf("packagekit store CreateTransaction: %w", err)
+	}
+	return txPath, nil
+}
+
+// subscribeTx registers a D-Bus signal match on txPath BEFORE invoking the
+// transaction method so short-lived transactions cannot race past signal setup.
+func subscribeTx(conn *dbus.Conn, txPath dbus.ObjectPath) (chan *dbus.Signal, func()) {
+	ch := make(chan *dbus.Signal, 128)
+	conn.Signal(ch)
+	match := fmt.Sprintf("type='signal',interface='%s',path='%s'", pkTxIface, txPath)
+	_ = conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, match).Err
+	cleanup := func() {
+		_ = conn.BusObject().Call("org.freedesktop.DBus.RemoveMatch", 0, match).Err
+		conn.RemoveSignal(ch)
+	}
+	return ch, cleanup
+}
+
+// startTx creates a PackageKit 1.x Transaction, subscribes to its signals,
+// invokes method on org.freedesktop.PackageKit.Transaction, and waits until Finished.
 func startTx(method string, args ...any) error {
 	conn, err := connect()
 	if err != nil {
@@ -28,16 +61,51 @@ func startTx(method string, args ...any) error {
 	}
 	defer conn.Close()
 
-	obj := conn.Object(pkBusName, pkPath)
-	var txPath dbus.ObjectPath
-	call := obj.Call(pkIface+"."+method, 0, args...)
+	txPath, err := createTransaction(conn)
+	if err != nil {
+		return err
+	}
+	ch, cleanup := subscribeTx(conn, txPath)
+	defer cleanup()
+
+	call := conn.Object(pkBusName, txPath).Call(pkTxIface+"."+method, 0, args...)
 	if call.Err != nil {
 		return fmt.Errorf("packagekit call %s: %w", method, call.Err)
 	}
-	if err := call.Store(&txPath); err != nil {
-		return fmt.Errorf("packagekit store %s: %w", method, err)
+
+	return waitForTxSignals(ch, 10*time.Minute)
+}
+
+func waitForTxSignals(ch <-chan *dbus.Signal, dur time.Duration) error {
+	timeout := time.After(dur)
+	var lastErr error
+	for {
+		select {
+		case signal := <-ch:
+			switch signal.Name {
+			case pkTxIface + ".Finished":
+				if len(signal.Body) >= 1 {
+					exit, _ := signal.Body[0].(uint32)
+					if exit == 1 {
+						return nil
+					}
+					if lastErr != nil {
+						return lastErr
+					}
+					return fmt.Errorf("packagekit: exit code %d", exit)
+				}
+				return lastErr
+			case pkTxIface + ".ErrorCode":
+				if len(signal.Body) >= 2 {
+					code, _ := signal.Body[0].(uint32)
+					details, _ := signal.Body[1].(string)
+					lastErr = fmt.Errorf("packagekit: error %d: %s", code, details)
+				}
+			}
+		case <-timeout:
+			return fmt.Errorf("packagekit: transaction timed out")
+		}
 	}
-	return waitForTx(conn, txPath)
 }
 
 type pkPackage struct {
@@ -46,6 +114,8 @@ type pkPackage struct {
 	Info      uint32
 }
 
+// resolveTx creates a PackageKit 1.x Transaction, invokes a Package-emitting
+// method on org.freedesktop.PackageKit.Transaction, and collects all Package signals.
 func resolveTx(method string, args ...any) ([]pkPackage, error) {
 	conn, err := connect()
 	if err != nil {
@@ -53,35 +123,31 @@ func resolveTx(method string, args ...any) ([]pkPackage, error) {
 	}
 	defer conn.Close()
 
-	obj := conn.Object(pkBusName, pkPath)
-	var txPath dbus.ObjectPath
-	call := obj.Call(pkIface+"."+method, 0, args...)
+	txPath, err := createTransaction(conn)
+	if err != nil {
+		return nil, err
+	}
+	ch, cleanup := subscribeTx(conn, txPath)
+	defer cleanup()
+
+	call := conn.Object(pkBusName, txPath).Call(pkTxIface+"."+method, 0, args...)
 	if call.Err != nil {
 		return nil, fmt.Errorf("packagekit call %s: %w", method, call.Err)
 	}
-	if err := call.Store(&txPath); err != nil {
-		return nil, fmt.Errorf("packagekit store %s: %w", method, err)
-	}
 
 	var pkgs []pkPackage
-	ch := make(chan *dbus.Signal, 100)
-	conn.Signal(ch)
-	defer conn.RemoveSignal(ch)
-
-	match := fmt.Sprintf("type='signal',interface='%s',path='%s'", pkTxIface, txPath)
-	conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, match)
-	defer conn.BusObject().Call("org.freedesktop.DBus.RemoveMatch", 0, match)
-
+	var lastErr error
 	timeout := time.After(30 * time.Second)
 	for {
 		select {
 		case signal := <-ch:
 			switch signal.Name {
 			case pkTxIface + ".Package":
+				// PackageKit 1.x signature: (u info, s package_id, s summary)
 				if len(signal.Body) >= 3 {
-					pkgID, _ := signal.Body[0].(string)
-					summary, _ := signal.Body[1].(string)
-					info, _ := signal.Body[2].(uint32)
+					info, _ := signal.Body[0].(uint32)
+					pkgID, _ := signal.Body[1].(string)
+					summary, _ := signal.Body[2].(string)
 					pkgs = append(pkgs, pkPackage{PackageID: pkgID, Summary: summary, Info: info})
 				}
 			case pkTxIface + ".Finished":
@@ -90,14 +156,17 @@ func resolveTx(method string, args ...any) ([]pkPackage, error) {
 					if exit == 1 {
 						return pkgs, nil
 					}
+					if lastErr != nil {
+						return pkgs, lastErr
+					}
 					return pkgs, fmt.Errorf("packagekit transaction failed (exit %d)", exit)
 				}
-				return pkgs, nil
-			case pkTxIface + ".Error":
+				return pkgs, lastErr
+			case pkTxIface + ".ErrorCode":
 				if len(signal.Body) >= 2 {
 					code, _ := signal.Body[0].(uint32)
 					details, _ := signal.Body[1].(string)
-					return pkgs, fmt.Errorf("packagekit error %d: %s", code, details)
+					lastErr = fmt.Errorf("packagekit error %d: %s", code, details)
 				}
 			}
 		case <-timeout:
@@ -114,7 +183,7 @@ type PkDetails struct {
 	Size    uint64
 }
 
-// getDetails fetches package metadata via GetDetails.
+// getDetails fetches package metadata via Transaction.GetDetails.
 func getDetails(packageID string) (*PkDetails, error) {
 	conn, err := connect()
 	if err != nil {
@@ -122,46 +191,62 @@ func getDetails(packageID string) (*PkDetails, error) {
 	}
 	defer conn.Close()
 
-	obj := conn.Object(pkBusName, pkPath)
-	var txPath dbus.ObjectPath
-	call := obj.Call(pkIface+".GetDetails", 0, []string{packageID})
+	txPath, err := createTransaction(conn)
+	if err != nil {
+		return nil, err
+	}
+	ch, cleanup := subscribeTx(conn, txPath)
+	defer cleanup()
+
+	call := conn.Object(pkBusName, txPath).Call(pkTxIface+".GetDetails", 0, []string{packageID})
 	if call.Err != nil {
 		return nil, fmt.Errorf("packagekit GetDetails: %w", call.Err)
 	}
-	if err := call.Store(&txPath); err != nil {
-		return nil, fmt.Errorf("packagekit store GetDetails: %w", err)
-	}
 
-	ch := make(chan *dbus.Signal, 100)
-	conn.Signal(ch)
-	defer conn.RemoveSignal(ch)
-	match := fmt.Sprintf("type='signal',interface='%s',path='%s'", pkTxIface, txPath)
-	conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, match)
-	defer conn.BusObject().Call("org.freedesktop.DBus.RemoveMatch", 0, match)
-
+	var details *PkDetails
+	var lastErr error
 	timeout := time.After(30 * time.Second)
 	for {
 		select {
 		case signal := <-ch:
 			switch signal.Name {
 			case pkTxIface + ".Details":
-				if len(signal.Body) >= 6 {
-					d := &PkDetails{}
-					d.License, _ = signal.Body[1].(string)
-					d.Detail, _ = signal.Body[3].(string)
-					d.URL, _ = signal.Body[4].(string)
-					d.Size, _ = signal.Body[5].(uint64)
-					if g, ok := signal.Body[2].(uint32); ok {
-						d.Group = pkGroupName(g)
+				// PackageKit 1.x signature: (a{sv} data)
+				if len(signal.Body) >= 1 {
+					if m, ok := signal.Body[0].(map[string]dbus.Variant); ok {
+						d := &PkDetails{}
+						if v, ok := m["license"]; ok {
+							d.License, _ = v.Value().(string)
+						}
+						if v, ok := m["description"]; ok {
+							d.Detail, _ = v.Value().(string)
+						}
+						if v, ok := m["url"]; ok {
+							d.URL, _ = v.Value().(string)
+						}
+						if v, ok := m["size"]; ok {
+							d.Size, _ = v.Value().(uint64)
+						}
+						if v, ok := m["group"]; ok {
+							if g, ok := v.Value().(uint32); ok {
+								d.Group = pkGroupName(g)
+							}
+						}
+						details = d
 					}
-					return d, nil
 				}
 			case pkTxIface + ".Finished":
+				if details != nil {
+					return details, nil
+				}
+				if lastErr != nil {
+					return nil, lastErr
+				}
 				return nil, fmt.Errorf("packagekit: no details for %s", packageID)
-			case pkTxIface + ".Error":
+			case pkTxIface + ".ErrorCode":
 				if len(signal.Body) >= 2 {
-					details, _ := signal.Body[1].(string)
-					return nil, fmt.Errorf("packagekit: %s", details)
+					msg, _ := signal.Body[1].(string)
+					lastErr = fmt.Errorf("packagekit: %s", msg)
 				}
 			}
 		case <-timeout:
@@ -187,7 +272,7 @@ func pkGroupName(g uint32) string {
 	return "other"
 }
 
-// getFiles lists files owned by an installed package via GetFiles.
+// getFiles lists files owned by an installed package via Transaction.GetFiles.
 func getFiles(packageID string) ([]string, error) {
 	conn, err := connect()
 	if err != nil {
@@ -195,23 +280,20 @@ func getFiles(packageID string) ([]string, error) {
 	}
 	defer conn.Close()
 
-	obj := conn.Object(pkBusName, pkPath)
-	var txPath dbus.ObjectPath
-	call := obj.Call(pkIface+".GetFiles", 0, []string{packageID})
+	txPath, err := createTransaction(conn)
+	if err != nil {
+		return nil, err
+	}
+	ch, cleanup := subscribeTx(conn, txPath)
+	defer cleanup()
+
+	call := conn.Object(pkBusName, txPath).Call(pkTxIface+".GetFiles", 0, []string{packageID})
 	if call.Err != nil {
 		return nil, fmt.Errorf("packagekit GetFiles: %w", call.Err)
 	}
-	if err := call.Store(&txPath); err != nil {
-		return nil, fmt.Errorf("packagekit store GetFiles: %w", err)
-	}
 
-	ch := make(chan *dbus.Signal, 100)
-	conn.Signal(ch)
-	defer conn.RemoveSignal(ch)
-	match := fmt.Sprintf("type='signal',interface='%s',path='%s'", pkTxIface, txPath)
-	conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, match)
-	defer conn.BusObject().Call("org.freedesktop.DBus.RemoveMatch", 0, match)
-
+	var files []string
+	var lastErr error
 	timeout := time.After(30 * time.Second)
 	for {
 		select {
@@ -219,15 +301,22 @@ func getFiles(packageID string) ([]string, error) {
 			switch signal.Name {
 			case pkTxIface + ".Files":
 				if len(signal.Body) >= 2 {
-					files, _ := signal.Body[1].([]string)
-					return files, nil
+					if list, ok := signal.Body[1].([]string); ok {
+						files = append(files, list...)
+					}
 				}
 			case pkTxIface + ".Finished":
+				if len(files) > 0 {
+					return files, nil
+				}
+				if lastErr != nil {
+					return nil, lastErr
+				}
 				return nil, fmt.Errorf("packagekit: no file list for %s", packageID)
-			case pkTxIface + ".Error":
+			case pkTxIface + ".ErrorCode":
 				if len(signal.Body) >= 2 {
-					details, _ := signal.Body[1].(string)
-					return nil, fmt.Errorf("packagekit: %s", details)
+					msg, _ := signal.Body[1].(string)
+					lastErr = fmt.Errorf("packagekit: %s", msg)
 				}
 			}
 		case <-timeout:
@@ -236,53 +325,38 @@ func getFiles(packageID string) ([]string, error) {
 	}
 }
 
-func waitForTx(conn *dbus.Conn, txPath dbus.ObjectPath) error {	ch := make(chan *dbus.Signal, 100)
-	conn.Signal(ch)
-	defer conn.RemoveSignal(ch)
-
-	match := fmt.Sprintf("type='signal',interface='%s',path='%s'", pkTxIface, txPath)
-	conn.BusObject().Call("org.freedesktop.DBus.AddMatch", 0, match)
-	defer conn.BusObject().Call("org.freedesktop.DBus.RemoveMatch", 0, match)
-
-	timeout := time.After(10 * time.Minute)
-	for {
-		select {
-		case signal := <-ch:
-			switch signal.Name {
-			case pkTxIface + ".Finished":
-				if len(signal.Body) >= 1 {
-					exit, _ := signal.Body[0].(uint32)
-					if exit == 1 {
-						return nil
-					}
-					return fmt.Errorf("packagekit: exit code %d", exit)
-				}
-				return nil
-			case pkTxIface + ".Error":
-				if len(signal.Body) >= 2 {
-					code, _ := signal.Body[0].(uint32)
-					details, _ := signal.Body[1].(string)
-					return fmt.Errorf("packagekit: error %d: %s", code, details)
-				}
-			}
-		case <-timeout:
-			return fmt.Errorf("packagekit: transaction timed out")
-		}
-	}
-}
-
 func installPackage(name string) error {
 	log.Info("packagekit install", "name", name)
-	return startTx("InstallPackageNames", "", []string{name})
+	pkgs, err := resolveTx("Resolve", pkFilterNone, []string{name})
+	if err != nil {
+		return err
+	}
+	if len(pkgs) == 0 {
+		return fmt.Errorf("packagekit: package %s not found", name)
+	}
+	return startTx("InstallPackages", uint64(0), []string{pkgs[0].PackageID})
 }
 
 func removePackage(name string) error {
 	log.Info("packagekit remove", "name", name)
-	return startTx("RemovePackageNames", "", []string{name}, true, false)
+	pkgs, err := resolveTx("Resolve", pkFilterInstalled, []string{name})
+	if err != nil {
+		return err
+	}
+	if len(pkgs) == 0 {
+		return fmt.Errorf("packagekit: installed package %s not found", name)
+	}
+	return startTx("RemovePackages", uint64(0), []string{pkgs[0].PackageID}, true, false)
 }
 
 func searchPackages(query string) ([]RepoPkgInfo, error) {
-	pkgs, err := resolveTx("SearchNames", "", []string{query})
+	var pkgs []pkPackage
+	var err error
+	if query == "" {
+		pkgs, err = resolveTx("GetPackages", pkFilterNone)
+	} else {
+		pkgs, err = resolveTx("SearchNames", pkFilterNone, []string{query})
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -308,7 +382,7 @@ func searchPackages(query string) ([]RepoPkgInfo, error) {
 }
 
 func packageInfo(name string) (*RepoPkgInfo, error) {
-	pkgs, err := resolveTx("Resolve", "", []string{name}, uint32(0))
+	pkgs, err := resolveTx("Resolve", pkFilterNone, []string{name})
 	if err != nil {
 		return nil, err
 	}
@@ -335,12 +409,12 @@ func packageInfo(name string) (*RepoPkgInfo, error) {
 
 // pkInfo severities from PackageKit's PkInfoEnum.
 const (
-	pkInfoLow          = 1
-	pkInfoEnhancement  = 2
-	pkInfoNormal       = 3
-	pkInfoBugfix       = 4
-	pkInfoImportant    = 5
-	pkInfoSecurity     = 6
+	pkInfoLow         = 1
+	pkInfoEnhancement = 2
+	pkInfoNormal      = 3
+	pkInfoBugfix      = 4
+	pkInfoImportant   = 5
+	pkInfoSecurity    = 6
 )
 
 type updateEntry struct {
@@ -370,7 +444,7 @@ func pkSeverity(info uint32) string {
 }
 
 func getUpdates() ([]updateEntry, error) {
-	pkgs, err := resolveTx("GetUpdates", uint64(0))
+	pkgs, err := resolveTx("GetUpdates", pkFilterNone)
 	if err != nil {
 		return nil, err
 	}
@@ -401,17 +475,7 @@ func getUpdates() ([]updateEntry, error) {
 	return result, nil
 }
 
-func syncRepos() error {	log.Info("packagekit sync", "mode", "refresh-cache")
-	conn, err := connect()
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-
-	obj := conn.Object(pkBusName, pkPath)
-	var txPath dbus.ObjectPath
-	if err := obj.Call(pkIface+".RefreshCache", 0, false).Store(&txPath); err != nil {
-		return fmt.Errorf("packagekit refresh-cache: %w", err)
-	}
-	return waitForTx(conn, txPath)
+func syncRepos() error {
+	log.Info("packagekit sync", "mode", "refresh-cache")
+	return startTx("RefreshCache", false)
 }
