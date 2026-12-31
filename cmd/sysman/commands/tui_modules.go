@@ -701,23 +701,12 @@ func renderSoftwareModule(y *yastApp) (tview.Primitive, tview.Primitive, string)
 	}
 
 	var installed []instPkg
-	var instRaw string
-	if err := dbusCall(y.obj, "ListInstalledPackages").Store(&instRaw); err == nil {
-		_ = json.Unmarshal([]byte(instRaw), &installed)
-	}
-	sort.Slice(installed, func(i, j int) bool {
-		return installed[i].Name < installed[j].Name
-	})
-
 	var updates []updateInfo
-	var updRaw string
-	if err := dbusCall(y.obj, "GetUpdates").Store(&updRaw); err == nil {
-		_ = json.Unmarshal([]byte(updRaw), &updates)
-	}
-
 	var searchResults []pkgEntry
+	instLoading := true
+	updLoading := true
 	mode := "installed" // "installed" | "updates" | "search"
-	filteredInst := append([]instPkg(nil), installed...)
+	var filteredInst []instPkg
 
 	banner := tview.NewTextView().SetDynamicColors(true)
 	tbl := tview.NewTable().
@@ -731,8 +720,16 @@ func renderSoftwareModule(y *yastApp) (tview.Primitive, tview.Primitive, string)
 		if _, err := os.Stat("/var/lib/fmpm/offline-plan.json"); err == nil {
 			offlineNote = "  [yellow::b][Offline update staged for @sre][::-]"
 		}
-		banner.SetText(fmt.Sprintf(" [aqua]Mode:[white] [1] Installed (%d)  [2] Updates (%d)  [3] Search (%d)%s",
-			len(installed), len(updates), len(searchResults), offlineNote))
+		instBadge := fmt.Sprintf("%d", len(installed))
+		if instLoading {
+			instBadge = "..."
+		}
+		updBadge := fmt.Sprintf("%d", len(updates))
+		if updLoading {
+			updBadge = "..."
+		}
+		banner.SetText(fmt.Sprintf(" [aqua]Mode:[white] [1] Installed (%s)  [2] Updates (%s)  [3] Search (%d)%s",
+			instBadge, updBadge, len(searchResults), offlineNote))
 	}
 
 	populate := func(filter string) {
@@ -832,6 +829,36 @@ func renderSoftwareModule(y *yastApp) (tview.Primitive, tview.Primitive, string)
 	})
 
 	populate("")
+
+	// Load installed packages & updates asynchronously so switching to Software
+	// never blocks the tview event loop (GetUpdates may contact PackageKit/repos).
+	go func() {
+		var instRaw string
+		var loaded []instPkg
+		if err := dbusCall(y.obj, "ListInstalledPackages").Store(&instRaw); err == nil {
+			_ = json.Unmarshal([]byte(instRaw), &loaded)
+			sort.Slice(loaded, func(i, j int) bool {
+				return loaded[i].Name < loaded[j].Name
+			})
+		}
+		y.app.QueueUpdateDraw(func() {
+			installed = loaded
+			instLoading = false
+			populate(filterInput.GetText())
+		})
+	}()
+	go func() {
+		var updRaw string
+		var loaded []updateInfo
+		if err := dbusCall(y.obj, "GetUpdates").Store(&updRaw); err == nil {
+			_ = json.Unmarshal([]byte(updRaw), &loaded)
+		}
+		y.app.QueueUpdateDraw(func() {
+			updates = loaded
+			updLoading = false
+			populate(filterInput.GetText())
+		})
+	}()
 
 	showPkgDetails := func(name string) {
 		var raw string
