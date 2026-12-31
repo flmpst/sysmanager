@@ -1,5 +1,5 @@
-import QtQuick 2.15
-import QtQuick.Controls 2.15
+import QtQuick
+import QtQuick.Controls
 
 Rectangle {
     id: root
@@ -10,20 +10,24 @@ Rectangle {
     property string cardSub: ""
     property color cardColor: "#3498db"
 
-    width: 200
-    height: 120
-    radius: 8
-    color: Qt.lighter(cardColor, 1.5)
+    implicitWidth: 220
+    implicitHeight: 116
+    radius: 10
+    color: "#1a1d26"
     border.color: cardColor
     border.width: 1
 
     Column {
         anchors.centerIn: parent
+        width: parent.width - 24
         spacing: 4
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            font.pixelSize: 28
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            font.pixelSize: 20
             text: root.cardValue
             font.bold: true
             color: root.cardColor
@@ -33,14 +37,17 @@ Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
             font.pixelSize: 12
             text: root.cardLabel
-            color: "#666"
+            color: "#cfd6e3"
         }
 
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            font.pixelSize: 10
+            width: parent.width
+            horizontalAlignment: Text.AlignHCenter
+            elide: Text.ElideRight
+            font.pixelSize: 11
             text: root.cardSub
-            color: "#999"
+            color: "#8c96a8"
             visible: root.cardSub !== ""
         }
     }

@@ -14,8 +14,8 @@ K_PLUGIN_CLASS_WITH_JSON(KCMSysManager, "kcm_sysmanager.json")
 
 #include "kcm_sysmanager.moc"
 
-KCMSysManager::KCMSysManager(QWidget *parent, const QVariantList &args)
-    : KCModule(parent, args)
+KCMSysManager::KCMSysManager(QObject *parent, const KPluginMetaData &data)
+    : KCModule(parent, data)
 {
     setButtons(KCModule::Default | KCModule::Apply);
 
@@ -40,7 +40,7 @@ KCMSysManager::KCMSysManager(QWidget *parent, const QVariantList &args)
         QStringLiteral("org.flmp.SysManager"),
         bus, this);
 
-    m_tabs = new QTabWidget(this);
+    m_tabs = new QTabWidget(widget());
 
     // --- Dashboard tab ---
     auto *dashWidget = new QWidget;
@@ -97,18 +97,18 @@ KCMSysManager::KCMSysManager(QWidget *parent, const QVariantList &args)
     m_tabs->addTab(dashWidget, QStringLiteral("Dashboard"));
 
     // --- Services tab ---
-    m_servicePage = new ServicePage(m_iface, this);
+    m_servicePage = new ServicePage(m_iface, widget());
     m_tabs->addTab(m_servicePage, QStringLiteral("Services"));
 
     // --- Snapshots tab ---
-    m_snapshotPage = new SnapshotPage(m_iface, this);
+    m_snapshotPage = new SnapshotPage(m_iface, widget());
     m_tabs->addTab(m_snapshotPage, QStringLiteral("Snapshots"));
 
     // --- History tab ---
-    m_historyPage = new HistoryPage(m_iface, this);
+    m_historyPage = new HistoryPage(m_iface, widget());
     m_tabs->addTab(m_historyPage, QStringLiteral("History"));
 
-    auto *layout = new QVBoxLayout(this);
+    auto *layout = new QVBoxLayout(widget());
     layout->addWidget(m_tabs);
 
     connect(m_servicePage, &ServicePage::serviceCountChanged, this, [this](int count) {

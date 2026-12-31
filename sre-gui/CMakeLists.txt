@@ -5,9 +5,9 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt5 REQUIRED COMPONENTS Core Widgets Sql)
+find_package(Qt6 REQUIRED COMPONENTS Core Widgets Sql)
 
 add_executable(sre-gui main.cpp)
-target_link_libraries(sre-gui Qt5::Core Qt5::Widgets Qt5::Sql)
+target_link_libraries(sre-gui PRIVATE Qt6::Core Qt6::Widgets Qt6::Sql)
 
 install(TARGETS sre-gui RUNTIME DESTINATION lib/sysmanager)

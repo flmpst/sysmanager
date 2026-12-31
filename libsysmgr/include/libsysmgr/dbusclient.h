@@ -3,6 +3,8 @@
 
 #include <QObject>
 #include <QDBusInterface>
+#include <QVariantList>
+#include <QStringList>
 
 namespace SysMgr {
 
@@ -19,6 +21,11 @@ public:
     Q_INVOKABLE void connectToDaemon();
     Q_INVOKABLE void refreshStatus();
     Q_INVOKABLE void refreshServices();
+
+    Q_INVOKABLE QString callMethod(const QString &method);
+    Q_INVOKABLE QString callMethodArgs(const QString &method, const QVariantList &args);
+    Q_INVOKABLE bool callVoid(const QString &method, const QVariantList &args = {});
+    Q_INVOKABLE QStringList availableTimezones() const;
 
     Q_INVOKABLE QString beginTransaction();
     Q_INVOKABLE bool addAction(const QString &txId, const QString &type,

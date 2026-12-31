@@ -1,26 +1,63 @@
-import QtQuick 2.15
-import QtQuick.Controls 2.15
-import QtQuick.Layouts 1.15
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
 import SysMgr 1.0
 
 Rectangle {
     property var sysInfo: null
+    property var dbus: null
     property bool rebootRequired: false
     property int offlineUpdateCount: 0
+    property string diagSummary: ""
     signal requestRebootForUpdate()
 
     color: "#12141a"
+
+    function runDoctor() {
+        if (!dbus || !dbus.connected) return
+        var raw = dbus.callMethod("Diagnose")
+        if (!raw) {
+            diagSummary = "未获取到诊断结果"
+            return
+        }
+        try {
+            var arr = JSON.parse(raw)
+            if (!arr || arr.length === 0) {
+                diagSummary = "✓ 所有模块自检通过"
+            } else {
+                var lines = []
+                for (var i = 0; i < arr.length; i++) {
+                    var p = arr[i]
+                    lines.push("[" + (p.severity || "info") + "] " + p.module_id + ": " + p.title)
+                }
+                diagSummary = lines.join("\n")
+            }
+        } catch (e) {
+            diagSummary = raw
+        }
+    }
 
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: 20
         spacing: 16
 
-        Label {
-            text: "系统总览"
-            color: "#eceff4"
-            font.pixelSize: 22
-            font.bold: true
+        RowLayout {
+            Layout.fillWidth: true
+
+            Label {
+                text: "系统总览"
+                color: "#eceff4"
+                font.pixelSize: 22
+                font.bold: true
+            }
+
+            Item { Layout.fillWidth: true }
+
+            Button {
+                text: "运行系统自检 (Doctor)"
+                onClicked: runDoctor()
+            }
         }
 
         // FMPM v2 @sre Offline Update / Reboot Status Banner
@@ -110,8 +147,28 @@ Rectangle {
                 cardColor: "#e74c3c"
                 Layout.fillWidth: true
             }
-
-            Item { Layout.fillWidth: true; Layout.fillHeight: true }
         }
+
+        Rectangle {
+            visible: diagSummary !== ""
+            Layout.fillWidth: true
+            implicitHeight: diagLabel.implicitHeight + 24
+            radius: 8
+            color: "#1a1d26"
+            border.color: "#2b3244"
+            border.width: 1
+
+            Label {
+                id: diagLabel
+                anchors.fill: parent
+                anchors.margins: 12
+                text: diagSummary
+                color: "#d7dae0"
+                font.family: "monospace"
+                wrapMode: Text.WordWrap
+            }
+        }
+
+        Item { Layout.fillHeight: true }
     }
 }

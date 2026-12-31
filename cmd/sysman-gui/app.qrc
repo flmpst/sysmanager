@@ -3,5 +3,8 @@
         <file>Shell.qml</file>
         <file>pages/DashboardPage.qml</file>
         <file>pages/ServicePage.qml</file>
+        <file>pages/ConfigPage.qml</file>
+        <file>pages/SnapshotsBootPage.qml</file>
+        <file>pages/HistoryPage.qml</file>
     </qresource>
 </RCC>

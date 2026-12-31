@@ -3,7 +3,7 @@
 
 #include <KCModule>
 #include <KPluginFactory>
-#include <KAboutData>
+#include <KPluginMetaData>
 #include <QDBusInterface>
 #include <QTabWidget>
 #include <QLabel>
@@ -20,7 +20,7 @@ class KCMSysManager : public KCModule
     Q_OBJECT
 
 public:
-    explicit KCMSysManager(QWidget *parent, const QVariantList &args);
+    explicit KCMSysManager(QObject *parent, const KPluginMetaData &data);
     ~KCMSysManager() override;
 
     void load() override;

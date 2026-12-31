@@ -1,5 +1,5 @@
 // sre-gui — SysManager Recovery Environment GUI.
-// Qt5 Widgets, software rendering (-platform linuxfb), evdev mouse/keyboard.
+// Qt6 Widgets, software rendering (-platform linuxfb), evdev mouse/keyboard.
 // English UI: linuxfb font rendering of CJK needs a full fontconfig stack.
 #include <QApplication>
 #include <QStackedWidget>
@@ -21,6 +21,7 @@
 #include <QSqlQuery>
 #include <QSqlError>
 #include <QDateTime>
+#include <functional>
 
 static const char *kMountPoint = "/mnt";
 
@@ -83,9 +84,9 @@ private slots:
             dev.clear(); fs.clear(); label.clear();
         };
         for (const auto &line : p.readAllStandardOutput().split('\n')) {
-            if (line.startsWith("DEVNAME=")) dev = line.mid(8);
-            else if (line.startsWith("TYPE=")) fs = line.mid(5);
-            else if (line.startsWith("LABEL=")) label = line.mid(6);
+            if (line.startsWith("DEVNAME=")) dev = QString::fromUtf8(line.mid(8));
+            else if (line.startsWith("TYPE=")) fs = QString::fromUtf8(line.mid(5));
+            else if (line.startsWith("LABEL=")) label = QString::fromUtf8(line.mid(6));
             else if (line.trimmed().isEmpty()) flush();
         }
         flush();
@@ -295,6 +296,7 @@ private slots:
             }
             db.close();
         }
+        QSqlDatabase::removeDatabase("sre");
         if (body.isEmpty()) body = "(no transactions)";
         text->setPlainText(body);
         showTextPage("Transactions (read-only)", text);
@@ -322,7 +324,9 @@ private slots:
     void repairBoot() {
         QString log;
         log += runStep("bootctl", {"install"});
-        if (QFile::exists(m_root + "/usr/bin/mkinitcpio"))
+        if (QFile::exists(m_root + "/usr/bin/mkinitrd"))
+            log += runStep("mkinitrd", {"--all"});
+        else if (QFile::exists(m_root + "/usr/bin/mkinitcpio"))
             log += runStep("mkinitcpio", {"-P"});
         else if (QFile::exists(m_root + "/usr/bin/dracut"))
             log += runStep("dracut", {"--regenerate-all", "--force"});

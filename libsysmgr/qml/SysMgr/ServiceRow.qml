@@ -1,5 +1,6 @@
-import QtQuick 2.15
-import QtQuick.Controls 2.15
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
 
 Rectangle {
     id: root
@@ -15,83 +16,63 @@ Rectangle {
     signal enableRequested(string name)
     signal disableRequested(string name)
 
-    height: 40
-    color: mouseArea.containsMouse ? "#f0f0f0" : "transparent"
+    height: 42
+    radius: 6
+    color: hoverHandler.hovered ? "#222736" : "#181c24"
 
-    Row {
+    HoverHandler {
+        id: hoverHandler
+    }
+
+    RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: 8
-        spacing: 8
+        anchors.leftMargin: 12
+        anchors.rightMargin: 12
+        spacing: 10
 
-        // Status dot
         Rectangle {
-            width: 10; height: 10
+            width: 10
+            height: 10
             radius: 5
-            anchors.verticalCenter: parent.verticalCenter
-            color: root.svcRunning ? "#27ae60" : (root.svcEnabled ? "#f39c12" : "#bdc3c7")
+            color: root.svcRunning ? "#2ecc71" : (root.svcEnabled ? "#f39c12" : "#6c7689")
         }
 
-        // Name
-        Text {
-            width: 160
-            anchors.verticalCenter: parent.verticalCenter
+        Label {
+            Layout.preferredWidth: 190
             text: root.svcName
+            color: "#eceff4"
             font.bold: true
             elide: Text.ElideRight
         }
 
-        // Status labels
-        Text {
-            width: 60
-            anchors.verticalCenter: parent.verticalCenter
+        Label {
+            Layout.preferredWidth: 84
             text: root.svcRunning ? "● running" : "○ stopped"
-            color: root.svcRunning ? "#27ae60" : "#999"
-            font.pixelSize: 11
+            color: root.svcRunning ? "#2ecc71" : "#8c96a8"
+            font.pixelSize: 12
         }
 
-        Text {
-            width: 60
-            anchors.verticalCenter: parent.verticalCenter
+        Label {
+            Layout.preferredWidth: 74
             text: root.svcMasked ? "masked" : (root.svcEnabled ? "enabled" : "disabled")
-            color: root.svcMasked ? "#e74c3c" : (root.svcEnabled ? "#2980b9" : "#999")
-            font.pixelSize: 11
+            color: root.svcMasked ? "#e74c3c" : (root.svcEnabled ? "#5dade2" : "#8c96a8")
+            font.pixelSize: 12
         }
 
-        Text {
-            anchors.verticalCenter: parent.verticalCenter
+        Label {
+            Layout.fillWidth: true
             text: root.svcDescription
-            color: "#888"
-            font.pixelSize: 11
+            color: "#a7b1c2"
+            font.pixelSize: 12
             elide: Text.ElideRight
-            width: parent.width - 380
         }
 
-        // Action buttons
         Button {
-            text: "▶"
-            visible: !root.svcRunning && !root.svcMasked
-            flat: true
-            onClicked: root.startRequested(root.svcName)
-        }
-        Button {
-            text: "■"
-            visible: root.svcRunning && !root.svcMasked
-            flat: true
-            onClicked: root.stopRequested(root.svcName)
-        }
-        Button {
-            text: root.svcEnabled ? "disable" : "enable"
+            text: root.svcEnabled ? "Disable" : "Enable"
             visible: !root.svcMasked
-            flat: true
             onClicked: root.svcEnabled
                        ? root.disableRequested(root.svcName)
                        : root.enableRequested(root.svcName)
         }
-    }
-
-    MouseArea {
-        id: mouseArea
-        anchors.fill: parent
-        hoverEnabled: true
     }
 }
