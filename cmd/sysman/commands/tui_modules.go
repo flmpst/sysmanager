@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -293,8 +294,8 @@ func renderConfigModule(y *yastApp) (tview.Primitive, tview.Primitive, string) {
 	list.AddItem("Hostname", "Current: "+hostname, 'h', func() {
 		openSingleValueForm("Set Hostname", "Hostname", hostname, "set_hostname")
 	})
-	list.AddItem("Timezone", "Current: "+timezone+" (e.g. Asia/Shanghai, UTC)", 't', func() {
-		openSingleValueForm("Set Timezone", "Timezone", timezone, "set_timezone")
+	list.AddItem("Timezone", "Current: "+timezone+" (press Enter to search & pick)", 't', func() {
+		y.openTimezonePicker(timezone)
 	})
 	list.AddItem("System Locale", "Current: "+locale+" (e.g. en_US.UTF-8, zh_CN.UTF-8)", 'l', func() {
 		openSingleValueForm("Set Locale", "Locale", locale, "set_locale")
@@ -370,6 +371,144 @@ func renderConfigModule(y *yastApp) (tview.Primitive, tview.Primitive, string) {
 	})
 
 	return list, list, "[yellow]System Settings:[white] Enter Select setting | v View raw config | All changes preview diff before commit"
+}
+
+func listSystemTimezones() []string {
+	const zoneDir = "/usr/share/zoneinfo"
+	skipTop := map[string]bool{
+		"posix": true, "right": true, "SystemV": true, "Etc": true,
+	}
+	seen := map[string]bool{"UTC": true}
+	zones := []string{"UTC"}
+
+	_ = filepath.WalkDir(zoneDir, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		rel, err := filepath.Rel(zoneDir, path)
+		if err != nil || rel == "." {
+			return nil
+		}
+		parts := strings.Split(rel, string(filepath.Separator))
+		if d.IsDir() {
+			if len(parts) == 1 && skipTop[parts[0]] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if len(parts) < 2 {
+			return nil
+		}
+		base := parts[len(parts)-1]
+		if strings.HasSuffix(base, ".tab") || strings.HasSuffix(base, ".zi") || strings.HasPrefix(base, ".") {
+			return nil
+		}
+		tz := filepath.ToSlash(rel)
+		if !seen[tz] {
+			seen[tz] = true
+			zones = append(zones, tz)
+		}
+		return nil
+	})
+
+	if len(zones) <= 1 {
+		for _, fallback := range []string{
+			"Asia/Shanghai", "Asia/Tokyo", "Asia/Singapore", "Asia/Hong_Kong",
+			"Asia/Taipei", "Asia/Seoul", "Europe/London", "Europe/Berlin",
+			"America/New_York", "America/Los_Angeles", "Australia/Sydney",
+		} {
+			if !seen[fallback] {
+				zones = append(zones, fallback)
+			}
+		}
+	}
+	sort.Strings(zones)
+	return zones
+}
+
+func (y *yastApp) openTimezonePicker(current string) {
+	allZones := listSystemTimezones()
+	filtered := make([]string, 0, len(allZones))
+
+	tzList := tview.NewList().
+		ShowSecondaryText(false).
+		SetHighlightFullLine(true)
+	tzList.SetBorder(true)
+
+	filterInput := tview.NewInputField().
+		SetLabel(" Search timezone: ").
+		SetFieldWidth(40)
+
+	populate := func(query string) {
+		tzList.Clear()
+		filtered = filtered[:0]
+		q := strings.ToLower(strings.TrimSpace(query))
+		matchIdx := 0
+		for _, z := range allZones {
+			if q != "" && !strings.Contains(strings.ToLower(z), q) {
+				continue
+			}
+			idx := len(filtered)
+			filtered = append(filtered, z)
+			label := z
+			if z == current {
+				label = z + "  (current)"
+				matchIdx = idx
+			}
+			zone := z
+			tzList.AddItem(label, "", 0, func() {
+				y.closeOverlay("form")
+				y.runTxModal("Set Timezone", "tui: set_timezone", []actionDef{{
+					Type:   "semantic_config",
+					Target: zone,
+					Params: `{"verb":"set_timezone"}`,
+				}}, y.refreshCurrentModule)
+			})
+		}
+		tzList.SetTitle(fmt.Sprintf(" Select Timezone (%d / %d) — Tab/Down to list, Enter to apply, Esc cancel ", len(filtered), len(allZones)))
+		if len(filtered) > 0 {
+			tzList.SetCurrentItem(matchIdx)
+		}
+	}
+
+	populate("")
+
+	filterInput.SetChangedFunc(func(text string) {
+		populate(text)
+	})
+	filterInput.SetDoneFunc(func(key tcell.Key) {
+		switch key {
+		case tcell.KeyEscape:
+			y.closeOverlay("form")
+		case tcell.KeyEnter, tcell.KeyTab, tcell.KeyDown:
+			if len(filtered) > 0 {
+				y.app.SetFocus(tzList)
+			}
+		}
+	})
+
+	tzList.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
+		switch ev.Key() {
+		case tcell.KeyEscape:
+			y.closeOverlay("form")
+			return nil
+		case tcell.KeyTab, tcell.KeyBacktab:
+			y.app.SetFocus(filterInput)
+			return nil
+		}
+		if ev.Rune() == '/' {
+			y.app.SetFocus(filterInput)
+			return nil
+		}
+		return ev
+	})
+
+	box := tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(filterInput, 1, 0, true).
+		AddItem(tzList, 0, 1, false)
+
+	y.pages.AddPage("form", y.centerBox(box, 72, 22), true, true)
+	y.app.SetFocus(filterInput)
 }
 
 // --- 3. Services (systemd) ---
